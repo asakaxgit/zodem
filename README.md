@@ -463,10 +463,13 @@ None of those restrictions make sense for JSON Schema, so `@zodem/llm` calls eac
 (`vendor["~standard"].jsonSchema.output({ target })`) instead of reinventing a more limited
 converter on the walker IR.
 
-Supported vendors include **Zod 4 (classic)**, **ArkType 3**, and **Valibot** when wrapped with
-`toStandardJsonSchema()` from `@valibot/to-json-schema`. Raw Valibot and `zod/mini` (no
-`~standard.jsonSchema`) fail with a clear `ZodemError`. `@zodem/llm` has **no** `zod`
-peer dependency — pass `ZodemSchema` wrappers only; use `.vendor` for vendor-specific APIs.
+Supported vendors include **Zod 4 (classic)**, **ArkType 3**, and **Valibot** when you attach
+`toStandardJsonSchema()` from `@valibot/to-json-schema` via `withJsonSchema` (or
+`toJsonSchema(..., { standardJsonSchema: toStandardJsonSchema })` on a one-off). Wrap the **raw**
+Valibot object with `zodem.schema()` first so field `.meta({ llm })` and protobuf walking share the
+same identity. Raw Valibot without a converter and `zod/mini` (no `~standard.jsonSchema`) fail with
+a clear `ZodemError`. `@zodem/llm` has **no** `zod` peer dependency — pass `ZodemSchema` wrappers
+only; use `.vendor` for vendor-specific APIs.
 
 ```ts
 import { z } from "zod";
@@ -513,18 +516,19 @@ toJsonSchema(CreateUserResponse);
 await validateWith(CreateUserResponse, JSON.parse(llmResponseJson)); // validate what came back
 ```
 
-Valibot users wrap the root schema once, attach field `.meta({ llm })` via `zodem.schema(field)` on
-the Valibot field objects, then register the standard wrapper:
+Valibot users attach field `.meta({ llm })` via `zodem.schema(field)` on the Valibot field objects,
+then wrap the root with `withJsonSchema` so JSON Schema emission and structure walking stay aligned:
 
 ```ts
 import { object, string } from "valibot";
 import { toStandardJsonSchema } from "@valibot/to-json-schema";
+import { withJsonSchema } from "@zodem/llm";
 
 const displayName = string();
 zodem.schema(displayName).meta({ llm: { name: "display_name" } });
 export const CreateUserRequest = zodem.message(
   "acme.user.v1.CreateUserRequest",
-  zodem.schema(toStandardJsonSchema(object({ email: string(), displayName }))),
+  withJsonSchema(zodem.schema(object({ email: string(), displayName })), toStandardJsonSchema),
 );
 ```
 

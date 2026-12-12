@@ -2,15 +2,43 @@
 
 exports[`toJsonSchema: ArkType 3 > matches snapshot for objects, nesting, arrays, optional, and llm meta 1`] = `
 {
-  "properties": {},
+  "properties": {
+    "display_name": {
+      "minLength": 1,
+      "type": "string",
+    },
+    "id": {
+      "type": "string",
+    },
+    "profile": {
+      "properties": {
+        "bio": {
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "tags": {
+      "items": {
+        "type": "string",
+      },
+      "type": "array",
+    },
+  },
+  "required": [
+    "display_name",
+    "id",
+    "profile",
+    "tags",
+  ],
   "type": "object",
 }
 `;
 
-exports[`toJsonSchema: Valibot > matches snapshot when the root is toStandardJsonSchema() and field meta uses zodem.schema().meta() 1`] = `
+exports[`toJsonSchema: Valibot > applies llm meta with withJsonSchema() and matches snapshot 1`] = `
 {
   "properties": {
-    "displayName": {
+    "display_name": {
       "type": "string",
     },
     "id": {
@@ -22,11 +50,7 @@ exports[`toJsonSchema: Valibot > matches snapshot when the root is toStandardJso
           "type": "string",
         },
       },
-      "required": [],
       "type": "object",
-    },
-    "secret": {
-      "type": "string",
     },
     "tags": {
       "items": {
@@ -39,8 +63,7 @@ exports[`toJsonSchema: Valibot > matches snapshot when the root is toStandardJso
     "id",
     "profile",
     "tags",
-    "displayName",
-    "secret",
+    "display_name",
   ],
   "type": "object",
 }

@@ -1,6 +1,12 @@
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from "@standard-schema/spec";
-import { readFieldMeta, type ZodemFieldMeta, type ZodemSchema, ZodemError } from "@zodem/core";
+import { readFieldMeta, schemaIdentity, type ZodemFieldMeta, type ZodemSchema, ZodemError } from "@zodem/core";
 import { getArrayElementVendor, listObjectFields } from "./structure.js";
+import {
+  jsonSchemaVendorFor,
+  registerStructureVendorSource,
+  setJsonSchemaVendorOverride,
+  structureVendorFor,
+} from "./structure-vendor.js";
 
 /** Plain JSON Schema document — open string-keyed object (explicit index signature). */
 export interface JsonSchema {
@@ -11,6 +17,12 @@ export interface JsonSchema {
 export type ToJsonSchemaTarget = "draft-2020-12" | "draft-07" | "draft-04" | "openapi-3.0";
 
 export interface ToJsonSchemaOptions {
+  /**
+   * When the {@link ZodemSchema} vendor lacks `~standard.jsonSchema` (raw Valibot), convert the
+   * structure vendor for JSON Schema output. Field `.meta({ llm })` still keys off the raw vendor
+   * graph — prefer {@link withJsonSchema} when the same schema is reused.
+   */
+  standardJsonSchema?: (vendor: object) => StandardSchemaV1;
   /**
    * Which JSON Schema dialect to emit. Default `"draft-2020-12"`.
    *
@@ -77,18 +89,23 @@ const asJsonSchemaNode = (node: Record<string, unknown>): JsonSchema => node;
 const applyLlmMetaToJsonSchema = (vendor: object, node: JsonSchema): JsonSchema => {
   const fields = listObjectFields(vendor);
   if (fields && node.type === "object" && isRecord(node.properties)) {
-    const nextProps: Record<string, unknown> = {};
+    const existingPropCount = Object.keys(node.properties).length;
+    if (fields.length === 0 && existingPropCount > 0) {
+      return node;
+    }
+    const nextProps: Record<string, unknown> = { ...node.properties };
     const sourceRequired = Array.isArray(node.required) ? node.required.filter((k): k is string => typeof k === "string") : [];
     const nextRequired: string[] = [];
 
     for (const { key, vendor: childVendor } of fields) {
       const meta = readFieldMeta(childVendor);
-      if (meta.llm === false) continue;
-
-      const outKey = meta.llm?.name ?? key;
       const rawChild = node.properties[key];
       if (!isRecord(rawChild)) continue;
 
+      delete nextProps[key];
+      if (meta.llm === false) continue;
+
+      const outKey = meta.llm?.name ?? key;
       nextProps[outKey] = applyLlmMetaToJsonSchema(childVendor, asJsonSchemaNode(rawChild));
       if (sourceRequired.includes(key)) nextRequired.push(outKey);
     }
@@ -135,14 +152,43 @@ const stripZodemKeysObject = (node: Record<string, unknown>): JsonSchema => {
  * `~standard.jsonSchema.output({ target })` (Standard JSON Schema), then applies
  * zodem `.meta({ llm })` omit/rename on the result.
  */
-export const toJsonSchema = (schema: ZodemSchema, opts?: ToJsonSchemaOptions): JsonSchema => {
-  const vendor: object = schema.vendor;
-  const converter = getOutputJsonSchemaConverter(vendor);
+export const toJsonSchema = (zodemSchema: ZodemSchema, opts?: ToJsonSchemaOptions): JsonSchema => {
+  const structureVendor = schemaIdentity(zodemSchema.vendor);
+  let jsonVendor: object = jsonSchemaVendorFor(zodemSchema);
+  if (opts?.standardJsonSchema) {
+    const converted = opts.standardJsonSchema(structureVendor);
+    if (typeof converted !== "object" || converted === null) {
+      throw new ZodemError("toJsonSchema({ standardJsonSchema }) must return an object");
+    }
+    jsonVendor = converted;
+    registerStructureVendorSource(converted, structureVendor);
+  }
+  const converter = getOutputJsonSchemaConverter(jsonVendor);
   const target = resolveStandardTarget(opts?.target);
   const raw = converter.output({ target });
   if (!isRecord(raw)) {
     throw new ZodemError("~standard.jsonSchema.output() must return a JSON Schema object");
   }
-  const withLlm = applyLlmMetaToJsonSchema(vendor, stripZodemKeysObject(raw));
+  const walkVendor = structureVendorFor(jsonVendor);
+  const withLlm = applyLlmMetaToJsonSchema(walkVendor, stripZodemKeysObject(raw));
   return withLlm;
+};
+
+/**
+ * Attaches a Standard JSON Schema converter (e.g. Valibot `toStandardJsonSchema`) to a
+ * {@link ZodemSchema} whose `.vendor` is the raw Valibot object, so both protobuf walking and
+ * LLM `.meta({ llm })` use the same wrapper.
+ */
+export const withJsonSchema = <Output = unknown, Input = Output>(
+  zodemSchema: ZodemSchema<Output, Input>,
+  convert: (vendor: object) => StandardSchemaV1<Input, Output>,
+): ZodemSchema<Output, Input> => {
+  const structureVendor = schemaIdentity(zodemSchema.vendor);
+  const converted = convert(structureVendor);
+  if (typeof converted !== "object" || converted === null) {
+    throw new ZodemError("withJsonSchema() converter must return an object");
+  }
+  registerStructureVendorSource(converted, structureVendor);
+  setJsonSchemaVendorOverride(zodemSchema, converted);
+  return zodemSchema;
 };

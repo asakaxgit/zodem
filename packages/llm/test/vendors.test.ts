@@ -1,10 +1,20 @@
+import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { beforeEach, describe, expect, it } from "vitest";
 import { type } from "arktype";
 import { array, object, optional, string } from "valibot";
 import { toStandardJsonSchema } from "@valibot/to-json-schema";
 import { z } from "zod";
 import { requireZodSchema, zodem, resetRegistry, ZodemError, type ZodemSchema } from "@zodem/core";
-import { toGeminiTool, toJsonSchema } from "../src/index.js";
+import { toGeminiTool, toJsonSchema, withJsonSchema, type JsonSchema } from "../src/index.js";
+
+const isRecord = (v: unknown): v is Record<string, unknown> => {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+};
+
+const valibotStandardJsonSchema = (vendor: object): StandardSchemaV1 => {
+  // biome-ignore lint/nursery/noUnsafeTypeAssertion: test fixture — vendor is a Valibot object schema.
+  return toStandardJsonSchema(vendor as Parameters<typeof toStandardJsonSchema>[0]);
+};
 
 beforeEach(() => {
   resetRegistry();
@@ -23,6 +33,44 @@ const stripSchemaUri = (value: unknown): unknown => {
   return value;
 };
 
+const isJsonObjectSchema = (value: unknown): value is JsonSchema => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  return "type" in value && value.type === "object";
+};
+
+const expectUserLlmMeta = (json: unknown, opts: { nickname?: boolean; profileNestedKey: string }): void => {
+  expect(isJsonObjectSchema(json)).toBe(true);
+  if (!isJsonObjectSchema(json)) return;
+  const node = json;
+  expect(node.properties).toBeDefined();
+  if (!isRecord(node.properties)) return;
+  const props = node.properties;
+  expect(Object.keys(props).length).toBeGreaterThan(0);
+
+  expect(props.display_name).toEqual(expect.objectContaining({ type: "string" }));
+  expect(props.displayName).toBeUndefined();
+  expect(props.secret).toBeUndefined();
+
+  const required = Array.isArray(node.required) ? node.required : [];
+  expect(required).toContain("display_name");
+  expect(required).not.toContain("displayName");
+  expect(required).not.toContain("secret");
+
+  const expectedKeys = new Set(["id", "profile", "tags", "display_name"]);
+  if (opts.nickname) expectedKeys.add("nickname");
+  expect(new Set(Object.keys(props))).toEqual(expectedKeys);
+
+  expect(props.id).toEqual({ type: "string" });
+  expect(props.tags).toEqual({
+    type: "array",
+    items: { type: "string" },
+  });
+  const profile = props.profile;
+  expect(isJsonObjectSchema(profile)).toBe(true);
+  if (!isJsonObjectSchema(profile) || !isRecord(profile.properties)) return;
+  expect(profile.properties[opts.profileNestedKey]).toEqual({ type: "string" });
+};
+
 describe("toJsonSchema: Zod 4 (classic)", () => {
   it("matches snapshot for objects, nesting, arrays, optional/nullable, and llm meta", () => {
     const User = zodem.schema(
@@ -35,7 +83,9 @@ describe("toJsonSchema: Zod 4 (classic)", () => {
         secret: zodem.schema(z.string()).meta({ llm: false }),
       }),
     );
-    expect(stripSchemaUri(toJsonSchema(User, { target: "draft-07" }))).toMatchSnapshot();
+    const json = stripSchemaUri(toJsonSchema(User, { target: "draft-07" }));
+    expect(json).toMatchSnapshot();
+    expectUserLlmMeta(json, { nickname: true, profileNestedKey: "bio" });
   });
 });
 
@@ -46,39 +96,64 @@ describe("toJsonSchema: Valibot", () => {
     expect(() => toJsonSchema(wrapped)).toThrow(/toStandardJsonSchema/u);
   });
 
-  it("matches snapshot when the root is toStandardJsonSchema() and field meta uses zodem.schema().meta()", () => {
+  it("applies llm meta with withJsonSchema() and matches snapshot", () => {
+    const displayName = string();
+    zodem.schema(displayName).meta({ llm: { name: "display_name" } });
+    const secret = string();
+    zodem.schema(secret).meta({ llm: false });
+    const raw = object({
+      id: string(),
+      profile: object({ city: optional(string()) }),
+      tags: array(string()),
+      displayName,
+      secret,
+    });
+    const User = withJsonSchema(zodem.schema(raw), valibotStandardJsonSchema);
+    const json = stripSchemaUri(toJsonSchema(User, { target: "draft-07" }));
+    expect(json).toMatchSnapshot();
+    expectUserLlmMeta(json, { nickname: false, profileNestedKey: "city" });
+  });
+
+  it("applies llm meta via toJsonSchema({ standardJsonSchema })", () => {
     const displayName = string();
     zodem.schema(displayName).meta({ llm: { name: "display_name" } });
     const secret = string();
     zodem.schema(secret).meta({ llm: false });
     const User = zodem.schema(
-      toStandardJsonSchema(
-        object({
-          id: string(),
-          profile: object({ city: optional(string()) }),
-          tags: array(string()),
-          displayName,
-          secret,
-        }),
-      ),
+      object({
+        id: string(),
+        profile: object({ city: optional(string()) }),
+        tags: array(string()),
+        displayName,
+        secret,
+      }),
     );
-    expect(stripSchemaUri(toJsonSchema(User, { target: "draft-07" }))).toMatchSnapshot();
+    const json = stripSchemaUri(
+      toJsonSchema(User, {
+        target: "draft-07",
+        standardJsonSchema: valibotStandardJsonSchema,
+      }),
+    );
+    expectUserLlmMeta(json, { nickname: false, profileNestedKey: "city" });
   });
 });
 
 describe("toJsonSchema: ArkType 3", () => {
   it("matches snapshot for objects, nesting, arrays, optional, and llm meta", () => {
+    // Distinct string defs so `.meta({ llm })` does not share one ArkType primitive node across fields.
     const FullArk = type({
       id: "string",
       profile: { bio: "string?" },
       tags: "string[]",
-      displayName: "string",
-      secret: "string",
+      displayName: "string>=1",
+      secret: "string>=2",
     });
     zodem.schema(FullArk.get("displayName")).meta({ llm: { name: "display_name" } });
     zodem.schema(FullArk.get("secret")).meta({ llm: false });
     const Full = zodem.schema(FullArk);
-    expect(stripSchemaUri(toJsonSchema(Full, { target: "draft-07" }))).toMatchSnapshot();
+    const json = stripSchemaUri(toJsonSchema(Full, { target: "draft-07" }));
+    expect(json).toMatchSnapshot();
+    expectUserLlmMeta(json, { nickname: false, profileNestedKey: "bio" });
   });
 });
 

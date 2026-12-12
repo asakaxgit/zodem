@@ -12,7 +12,8 @@ interface ZodInternalView {
   };
 }
 
-const zodDefType = (schema: object): string | undefined => {
+/** Zod library-author `def.type`, when present. */
+export const zodDefType = (schema: object): string | undefined => {
   if (!("_zod" in schema)) return undefined;
   // biome-ignore lint/nursery/noUnsafeTypeAssertion: the Standard Schema / Zod boundary — `_zod` is Zod's library-author surface (zod.dev/library-authors), not part of StandardSchemaV1's type.
   const internal = (schema as ZodInternalView)._zod;
