@@ -36,7 +36,7 @@ describe("toOpenAiTool", () => {
     const tool = toOpenAiTool({ name: "t", input });
     expect(tool.function.parameters.additionalProperties).toBe(false);
     const nested = props(tool.function.parameters).nested;
-    expect(nested?.additionalProperties).toBe(false);
+    expect(nested!.additionalProperties).toBe(false);
   });
 });
 

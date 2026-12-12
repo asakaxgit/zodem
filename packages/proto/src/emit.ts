@@ -29,13 +29,17 @@ const typeNameFor = (type: IRType, packageName: string): string => {
       return type.fullName;
     case "map":
       return `map<${type.key}, ${typeNameFor(type.value, packageName)}>`;
+    default: {
+      const _exhaustive: never = type;
+      throw new Error(`unexpected IRType (exhaustiveness): ${String(_exhaustive)}`);
+    }
   }
 };
 
 const emitReserved = (reserved: IRReserved[], indent: string): string[] => {
   if (reserved.length === 0) return [];
   const numbers = [...reserved].map((r) => r.number).sort((a, b) => a - b);
-  const names = [...reserved].map((r) => r.name).sort();
+  const names = [...reserved].map((r) => r.name).sort((a, b) => a.localeCompare(b));
   const lines: string[] = [];
   if (numbers.length > 0) lines.push(`${indent}reserved ${numbers.join(", ")};`);
   if (names.length > 0) lines.push(`${indent}reserved ${names.map((n) => JSON.stringify(n)).join(", ")};`);
@@ -220,6 +224,10 @@ const collectTypeImports = (
     case "map":
       collectTypeImports(type.value, selfPackage, typeOwnerPackage, out);
       return;
+    default: {
+      const _exhaustive: never = type;
+      throw new Error(`unexpected IRType (exhaustiveness): ${String(_exhaustive)}`);
+    }
   }
 };
 

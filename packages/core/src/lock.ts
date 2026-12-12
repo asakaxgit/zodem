@@ -102,6 +102,10 @@ export const typeKey = (type: IRType): string => {
       return type.fullName;
     case "map":
       return `map<${type.key},${typeKey(type.value)}>`;
+    default: {
+      const _exhaustive: never = type;
+      throw new Error(`unexpected IRType kind (exhaustiveness): ${String(_exhaustive)}`);
+    }
   }
 };
 
@@ -441,41 +445,46 @@ const validateEnumNumbers = (
 // a function declaration or a variable with an explicit type annotation
 // stating it — inferring one from an arrow function's body isn't supported.
 export const validateLock: (lock: unknown) => asserts lock is LockFile = (lock) => {
-  if (!lock || typeof lock !== "object") {
+  if (!isPlainObject(lock)) {
     throw new LockfileValidationError("root is not an object");
   }
-  // biome-ignore lint/nursery/noUnsafeTypeAssertion: the one crossing this assertion function makes, from the object check above to the shape it's about to validate field-by-field — see the doc comment above.
-  const candidate = lock as LockFile;
-  if (candidate.version !== 1) {
-    throw new LockfileValidationError(`unsupported lockfile version ${JSON.stringify(candidate.version)}`);
+  const version = lock.version;
+  if (version !== 1) {
+    throw new LockfileValidationError(`unsupported lockfile version ${JSON.stringify(version)}`);
   }
-  if (candidate.messages !== undefined && !isPlainObject(candidate.messages)) {
+  const messagesRaw = lock.messages;
+  if (messagesRaw !== undefined && !isPlainObject(messagesRaw)) {
     throw new LockfileValidationError("messages is not an object");
   }
-  for (const [name, entry] of Object.entries(candidate.messages ?? {})) {
+  const messages = messagesRaw ?? {};
+  for (const [name, entry] of Object.entries(messages)) {
     if (!isPlainObject(entry)) {
       throw new LockfileValidationError(`message "${name}" is not an object`);
     }
     validateFieldsMap(name, entry.fields);
     validateReservedList(name, entry.reserved);
-    if (typeof entry.nextField !== "number") {
+    const nextField = entry.nextField;
+    if (typeof nextField !== "number") {
       throw new LockfileValidationError(`message "${name}".nextField is not a number`);
     }
-    validateFieldNumbers(name, entry.fields, entry.reserved, entry.nextField);
+    validateFieldNumbers(name, entry.fields, entry.reserved, nextField);
   }
-  if (candidate.enums !== undefined && !isPlainObject(candidate.enums)) {
+  const enumsRaw = lock.enums;
+  if (enumsRaw !== undefined && !isPlainObject(enumsRaw)) {
     throw new LockfileValidationError("enums is not an object");
   }
-  for (const [name, entry] of Object.entries(candidate.enums ?? {})) {
+  const enums = enumsRaw ?? {};
+  for (const [name, entry] of Object.entries(enums)) {
     if (!isPlainObject(entry)) {
       throw new LockfileValidationError(`enum "${name}" is not an object`);
     }
     validateValuesMap(name, entry.values);
     validateReservedList(name, entry.reserved);
-    if (typeof entry.nextValue !== "number") {
+    const nextValue = entry.nextValue;
+    if (typeof nextValue !== "number") {
       throw new LockfileValidationError(`enum "${name}".nextValue is not a number`);
     }
-    validateEnumNumbers(name, entry.values, entry.reserved, entry.nextValue);
+    validateEnumNumbers(name, entry.values, entry.reserved, nextValue);
   }
 };
 

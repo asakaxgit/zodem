@@ -197,6 +197,10 @@ const compileScalarLike = (
         },
       };
     }
+    default: {
+      const _exhaustive: never = type;
+      throw new Error(`codec: unexpected IRType at ${path} (exhaustiveness): ${String(_exhaustive)}`);
+    }
   }
 };
 
