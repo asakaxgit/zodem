@@ -8,7 +8,7 @@
 [![Zod](https://img.shields.io/badge/zod-4.6.5-3E67B1)](https://zod.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6)](https://www.typescriptlang.org/)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-339933)](https://nodejs.org)
-[![pnpm](https://img.shields.io/badge/pnpm-10.34-F69220)](https://pnpm.io)
+[![pnpm](https://img.shields.io/badge/pnpm-11.11-F69220)](https://pnpm.io)
 
 **zodem** turns a Zod schema into your wire contract. Write one `zodem.message()`, and it
 becomes a `.proto` file, a stable protobuf field number that survives refactors, and a runtime
