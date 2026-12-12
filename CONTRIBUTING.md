@@ -1,5 +1,8 @@
 # Contributing
 
+AI coding agents should read **[AGENTS.md](AGENTS.md)** first (architecture gate,
+tooling pointers, and PR discipline).
+
 ## Setup
 
 ```bash
