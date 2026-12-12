@@ -132,6 +132,57 @@ internals; Zod still goes through Zod 4's sanctioned `_zod.def` library-author
 surface); everything downstream — the lockfile sync, the `.proto` emitter, the codec — works
 on the same plain IR.
 
+### Opt-in Standard JSON Schema fallback (Phase 4)
+
+For libraries that implement [`StandardJSONSchemaV1`](https://github.com/standard-schema/standard-schema)
+but are not Zod/Valibot/ArkType, the protobuf walker can optionally introspect
+`vendor["~standard"].jsonSchema.output({ target: "draft-2020-12" })` instead of a native
+adapter. This is **off by default** so existing Zod/Valibot/ArkType output stays unchanged.
+
+```ts
+// zodem.config.ts
+export default {
+  entry: ["src/schemas/**/*.ts"],
+  outDir: "proto",
+  lockfile: "zodem.lock.json",
+  jsonSchemaFallback: true,
+};
+```
+
+Programmatic use:
+
+```ts
+import { walkRegistry } from "@zodem/core";
+
+walkRegistry({
+  jsonSchemaFallback: { target: "draft-2020-12", strict: false },
+});
+```
+
+**Target:** `draft-2020-12` is the default JSON Schema dialect. If a vendor rejects it,
+zodem retries once with `draft-07`.
+
+**Numeric defaults:** `integer` → `int32`, `number` → `double` unless a `format` hint or
+`.meta({ proto })` on the field vendor schema overrides it (`int32`, `int64`, `uint32`,
+`uint64`, `float`, `double`). Ambiguous numerics emit walker warnings (or errors when
+`strict: true`).
+
+**Temporal / bytes:** `format: "date-time"` maps to `google.protobuf.Timestamp` (ISO-8601
+strings and `Date` instances are indistinguishable on the wire). Bytes are detected via
+`contentEncoding: "base64"` or `zodem.bytes()` metadata.
+
+**Message identity:** `$ref` / `$defs` and inlined objects share stable IR message names;
+registered `zodem.message()` identities still win over inferred nested types.
+
+**Lockfile:** Type keys remain deterministic across runs. Switching a field between a native
+adapter and the fallback must not silently rewrite wire types — incompatible lockfile entries
+still surface as breaking-change errors.
+
+**Limitations:** Plain `oneOf` / `anyOf` unions, intersections, tuples, and many JSON Schema
+constraints are unsupported or lossy. `strict: true` turns fidelity warnings into errors.
+Protovalidate mapping from JSON Schema keywords is best-effort (`minLength`, `pattern`,
+`minimum`, `minItems`, …); unmapped keywords are dropped with warnings.
+
 ## Stable wire numbers, guaranteed
 
 The lockfile is what makes this safe to use for a real wire protocol: field numbers are

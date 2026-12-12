@@ -194,6 +194,9 @@ importers:
         specifier: 1.1.0
         version: 1.1.0
     devDependencies:
+      '@valibot/to-json-schema':
+        specifier: 1.8.1
+        version: 1.8.1(valibot@1.2.0(typescript@5.9.3))
       arktype:
         specifier: 2.1.29
         version: 2.1.29
@@ -2310,6 +2313,10 @@ snapshots:
       typescript: 5.4.5
     transitivePeerDependencies:
       - supports-color
+
+  '@valibot/to-json-schema@1.8.1(valibot@1.2.0(typescript@5.9.3))':
+    dependencies:
+      valibot: 1.2.0(typescript@5.9.3)
 
   '@valibot/to-json-schema@1.8.1(valibot@1.6.0(typescript@5.9.3))':
     dependencies:

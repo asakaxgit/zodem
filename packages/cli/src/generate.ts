@@ -70,7 +70,7 @@ export const generate = async (opts: GenerateOptions): Promise<GenerateResult> =
     await jiti.import(file);
   }
 
-  const walked = walkRegistry();
+  const walked = walkRegistry({ jsonSchemaFallback: config.jsonSchemaFallback });
   if (walked.messages.length === 0) {
     throw new Error(`no zodem.message() schemas were registered by the entry files`);
   }
