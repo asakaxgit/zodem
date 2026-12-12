@@ -360,18 +360,25 @@ service UserService {
 
 ## LLM ツールスキーマ
 
-`@zodem/llm`は`zodem.message()`/`zodem.service()`をJSON SchemaとベンダーごとのTool-call 定義に変換します — 冒頭のタグラインにある"AI"の部分です。`@zodem/proto`や`@zodem/codec`とは違い、意図的にwalker/IRを経由しません — あのIRはprotobufが表現できる範囲に合わせて作られているため、`z.union()`、`z.tuple()`、`z.intersection()`、`z.map()`、`z.set()`を拒否します。これらの制約はJSON Schemaには一切当てはまらず、Zod 4はすでに完全なネイティブコンバータ（`z.toJSONSchema()`）を持っているため、`@zodem/llm`はより制約の強い劣化版を自作する代わりに、それを実際のZod スキーマに対して直接呼び出します。
+`@zodem/llm`は`zodem.message()`/`zodem.service()`をJSON SchemaとベンダーごとのTool-call 定義に変換します — 冒頭のタグラインにある"AI"の部分です。`@zodem/proto`や`@zodem/codec`とは違い、意図的にwalker/IRを経由しません — あのIRはprotobufが表現できる範囲に合わせて作られているため、`z.union()`、`z.tuple()`、`z.intersection()`、`z.map()`、`z.set()`を拒否します。JSON Schemaにはその制約は当てはまらないため、`@zodem/llm`はwalker IRの上に劣化版コンバータを載せる代わりに、各`ZodemSchema`のベンダーに対して[Standard JSON Schema](https://github.com/standard-schema/standard-schema)の`vendor["~standard"].jsonSchema.output({ target })`を呼び出します。
+
+**Zod 4 (classic)**、**ArkType 3**、および`@valibot/to-json-schema`の`toStandardJsonSchema()`で包んだ**Valibot**をサポートします。生のValibotや`~standard.jsonSchema`のない`zod/mini`は明確な`ZodemError`になります。`@zodem/llm`に`zod`のpeer dependencyはありません — 公開APIは`ZodemSchema`のみで、ベンダー固有APIは`.vendor`を使います。
 
 ```ts
 import { z } from "zod";
 import { zodem } from "@zodem/core";
 import { toOpenAiTool, toAnthropicTool, toGeminiTool, toJsonSchema } from "@zodem/llm";
 
-export const CreateUserRequest = zodem.message("acme.user.v1.CreateUserRequest", {
-  email: z.string().email(),
-  displayName: z.string().min(1).max(100).meta({ llm: { name: "display_name" } }),
-  internalOnly: z.string().meta({ llm: false }), // ワイヤー上には存在するが、LLMからは隠す
-});
+export const CreateUserRequest = zodem.message(
+  "acme.user.v1.CreateUserRequest",
+  zodem.schema(
+    z.object({
+      email: z.string().email(),
+      displayName: zodem.schema(z.string().min(1).max(100)).meta({ llm: { name: "display_name" } }),
+      internalOnly: zodem.schema(z.string()).meta({ llm: false }), // ワイヤー上には存在するが、LLMからは隠す
+    }),
+  ),
+);
 
 toAnthropicTool({ name: "createUser", description: "Create a new user", input: CreateUserRequest });
 // { name: "createUser", description: "Create a new user", input_schema: { type: "object", properties: {
@@ -383,10 +390,12 @@ toAnthropicTool({ name: "createUser", description: "Create a new user", input: C
 ここまでは`input`のケース — リクエストスキーマをTool-callとしてラップする方です。少なくとも同じくらいよくあるのが`output`のケースで、こちらはTool-callとしてラップせず、レスポンススキーマに対して`toJsonSchema()`を直接呼び出します — 例えばOpenAIのStructured Outputs（`response_format`）向けや、Tool-callが返した内容を検証したいだけの場合です。
 
 ```ts
-export const CreateUserResponse = zodem.message("acme.user.v1.CreateUserResponse", {
-  id: z.string(),
-  email: z.string().email(),
-});
+import { validateWith } from "@zodem/core";
+
+export const CreateUserResponse = zodem.message(
+  "acme.user.v1.CreateUserResponse",
+  zodem.schema(z.object({ id: z.string(), email: z.string().email() })),
+);
 
 toJsonSchema(CreateUserResponse);
 // { type: "object", properties: {
@@ -394,12 +403,28 @@ toJsonSchema(CreateUserResponse);
 //   email: { type: "string", format: "email" }
 // }, required: ["id", "email"], additionalProperties: false }
 
-CreateUserResponse.parse(JSON.parse(llmResponseJson)); // 返ってきた内容を検証する
+await validateWith(CreateUserResponse, JSON.parse(llmResponseJson)); // 返ってきた内容を検証する
 ```
+
+Valibotでは、フィールドに`zodem.schema(field).meta({ llm })`を付けたうえで、ルートを`toStandardJsonSchema()`で包みます:
+
+```ts
+import { object, string } from "valibot";
+import { toStandardJsonSchema } from "@valibot/to-json-schema";
+
+const displayName = string();
+zodem.schema(displayName).meta({ llm: { name: "display_name" } });
+export const CreateUserRequest = zodem.message(
+  "acme.user.v1.CreateUserRequest",
+  zodem.schema(toStandardJsonSchema(object({ email: string(), displayName }))),
+);
+```
+
+`toJsonSchema(..., { target })`は`"draft-2020-12"`、`"draft-07"`、`"openapi-3.0"`を受け付けます。後方互換の`"draft-04"`は`"draft-07"`にマップします（draft-04はStandard JSON Schemaのターゲットではない — OpenAPI 3.0のサブセットが必要なら`"openapi-3.0"`を指定）。
 
 `zodem.schema(field).meta({ llm })`はLLM向けの形状専用の抜け道です — `false`はフィールドを省略し、`{ name }`はそれをリネームします — どちらの場合もワイヤー/proto の形状とは独立しています。`@zodem/llm`はJSON Schema化の前にzodemメタデータを取り除くため、Tool スキーマに漏れることはありません。ランタイム検証は`@zodem/core`の`validateWith` / `safeValidateWith`（Standard Schemaの`~standard.validate`、同期/非同期）で共通化できます。
 
-`toOpenAiTool` / `toAnthropicTool` / `toGeminiTool`は1 つのメソッドの入力スキーマをそれぞれのベンダーのTool-call フォーマットでラップし、`toolsForService(fullName, vendor)`は登録済みの`zodem.service()`のすべてのメソッドを一度に処理します。Geminiの関数宣言スキーマ（OpenAPI 3.0のサブセット）は`$ref`をサポートしていません — 本当に自己参照的な入力（`z.lazy()`）はGemini向けには表現できないため、`toGeminiTool`は壊れた出力を返す代わりにエラーを投げます。それ以外はすべて自動的にインライン化されます（Zodのデフォルトの挙動であり、`@zodem/llm` 自身が何かをする必要はありません）。
+`toOpenAiTool` / `toAnthropicTool` / `toGeminiTool`は1 つのメソッドの入力スキーマをそれぞれのベンダーのTool-call フォーマットでラップし、`toolsForService(fullName, vendor)`は登録済みの`zodem.service()`のすべてのメソッドを一度に処理します。Geminiの関数宣言スキーマ（OpenAPI 3.0のサブセット）は`$ref`をサポートしていません — 本当に自己参照的な入力（`z.lazy()`）はGemini向けには表現できないため、`toGeminiTool`は壊れた出力を返す代わりにエラーを投げます。それ以外はベンダーのJSON Schema実装が通常インライン化します。
 
 ## フルスタックの例
 
@@ -453,7 +478,7 @@ pnpm example:dev        # サーバーとweb アプリを同時に起動する
 | [`@zodem/proto`](packages/proto) | 純粋なIR → `.proto` テキストエミッタ。決定的な出力、複数パッケージのimportに対応。 |
 | [`@zodem/codec`](packages/codec) | Zodの値とprotobuf-esオブジェクトの間を変換する、ランタイムかつIR駆動のコーデック。 |
 | [`@zodem/cli`](packages/cli) | `zodem`バイナリ — `generate`と`rename`、設定の読み込み。 |
-| [`@zodem/llm`](packages/llm) | JSON Schema/ベンダーごとのTool-call 生成 — Zod 自身の`toJSONSchema()`を直接使う。意図的にwalker/IRを経由しない。 |
+| [`@zodem/llm`](packages/llm) | `ZodemSchema.vendor`のStandard JSON SchemaでJSON Schema/ベンダーごとのTool-call 生成。意図的にwalker/IRを経由しない。 |
 
 ## ロードマップ
 
@@ -468,7 +493,7 @@ pnpm example:dev        # サーバーとweb アプリを同時に起動する
 | **`@zodem/llm` — JSON Schema/ベンダーごとのTool-call 生成** | ✅ 完了 |
 | **`zodem-form` — フォームスキーマ（フィールドと制約）を生成する** | ⬜ 計画中 |
 
-`@zodem/llm`の行は、冒頭のタグラインにある"AI"の部分です — [LLM ツールスキーマ](#llm-ツールスキーマ) を参照してください。他のすべてのパッケージとは異なり、これはwalker/IRではなくZod 自身のスキーマと`toJSONSchema()`の上に直接構築されています（このIRはprotobuf向けの形をしており、JSON Schemaが表現できるものすべてを表現できるわけではありません）。`zodem-form`はまだ実装されていません — 同じ理由で、walkerではなく「実際のZod スキーマの上に構築する」という同じアプローチを取ることになりそうです。
+`@zodem/llm`の行は、冒頭のタグラインにある"AI"の部分です — [LLM ツールスキーマ](#llm-ツールスキーマ) を参照してください。他のすべてのパッケージとは異なり、walker/IRではなくStandard JSON Schemaの上に直接構築されています（このIRはprotobuf向けの形をしており、JSON Schemaが表現できるものすべてを表現できるわけではありません）。`zodem-form`はまだ実装されていません — 同じ理由で、walkerではなく「ベンダーのスキーマの上に構築する」という同じアプローチを取ることになりそうです。
 
 ## 開発
 

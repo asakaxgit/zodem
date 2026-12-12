@@ -1,0 +1,90 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`toJsonSchema: ArkType 3 > matches snapshot for objects, nesting, arrays, optional, and llm meta 1`] = `
+{
+  "properties": {},
+  "type": "object",
+}
+`;
+
+exports[`toJsonSchema: Valibot > matches snapshot when the root is toStandardJsonSchema() and field meta uses zodem.schema().meta() 1`] = `
+{
+  "properties": {
+    "displayName": {
+      "type": "string",
+    },
+    "id": {
+      "type": "string",
+    },
+    "profile": {
+      "properties": {
+        "city": {
+          "type": "string",
+        },
+      },
+      "required": [],
+      "type": "object",
+    },
+    "secret": {
+      "type": "string",
+    },
+    "tags": {
+      "items": {
+        "type": "string",
+      },
+      "type": "array",
+    },
+  },
+  "required": [
+    "id",
+    "profile",
+    "tags",
+    "displayName",
+    "secret",
+  ],
+  "type": "object",
+}
+`;
+
+exports[`toJsonSchema: Zod 4 (classic) > matches snapshot for objects, nesting, arrays, optional/nullable, and llm meta 1`] = `
+{
+  "additionalProperties": false,
+  "properties": {
+    "display_name": {
+      "type": "string",
+    },
+    "id": {
+      "type": "string",
+    },
+    "nickname": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
+    "profile": {
+      "additionalProperties": false,
+      "properties": {
+        "bio": {
+          "type": "string",
+        },
+      },
+      "type": "object",
+    },
+    "tags": {
+      "items": {
+        "type": "string",
+      },
+      "type": "array",
+    },
+  },
+  "required": [
+    "id",
+    "profile",
+    "tags",
+    "nickname",
+    "display_name",
+  ],
+  "type": "object",
+}
+`;

@@ -28,14 +28,15 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@standard-schema/spec": "1.1.0",
     "@zodem/core": "workspace:*"
   },
-  "peerDependencies": {
-    "zod": "^4.6.5"
-  },
   "devDependencies": {
+    "@valibot/to-json-schema": "1.8.1",
+    "arktype": "3.0.6",
     "tsup": "8.5.1",
     "typescript": "5.9.3",
+    "valibot": "1.6.0",
     "vitest": "5.0.1",
     "zod": "4.6.5"
   }
