@@ -3,14 +3,25 @@ export {
   message,
   service,
   bytes,
-  meta,
+  schema,
   getRegisteredMessages,
   getRegisteredServices,
   getIdentityMeta,
   resetRegistry,
   readFieldMeta,
+  isZodemSchema,
+  schemaIdentity,
 } from "./registry.js";
-export type { ZodemFieldMeta, ZodemMeta, ZodemMethodDef, ZodemServiceDef, RegisteredMessage } from "./registry.js";
+export type {
+  ZodemFieldMeta,
+  ZodemMeta,
+  ZodemMethodDef,
+  ZodemServiceDef,
+  RegisteredMessage,
+  ZodemSchema,
+  ZodemInferInput,
+  ZodemInferOutput,
+} from "./registry.js";
 export { SCALAR_NAMES } from "./ir.js";
 export type * from "./ir.js";
 export { walkRegistry, walkObjectIntoMessage, WalkerContext } from "./walker.js";
@@ -40,6 +51,5 @@ export {
   formatValidationIssues,
 } from "./validate.js";
 export type { NormalizedValidationIssue, ValidateWithResult } from "./validate.js";
-export type { StandardSchemaV1, StandardTypedV1, StandardJSONSchemaV1 } from "@standard-schema/spec";
-export { isZodSchema, requireZodSchema } from "./zod-schema.js";
+export { requireZodSchema, isZodSchema as isZodVendorSchema } from "./zod-schema.js";
 export type { AnyZodSchema } from "./zod-schema.js";

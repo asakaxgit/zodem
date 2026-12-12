@@ -40,15 +40,17 @@ import { zodem } from "@zodem/core";
 
 export const User = zodem.message(
   "acme.user.v1.User",
-  z.object({
-    id: z.string().uuid(),
-    email: z.string().email(),
-    age: zodem.meta(z.number().int().min(0).max(150), { proto: "int32" }),
-    role: z.enum(["admin", "member"]),
-    nickname: z.string().optional(),
-    address: z.object({ city: z.string(), country: z.string() }),
-    createdAt: z.date(),
-  }),
+  zodem.schema(
+    z.object({
+      id: z.string().uuid(),
+      email: z.string().email(),
+      age: zodem.schema(z.number().int().min(0).max(150)).meta({ proto: "int32" }),
+      role: z.enum(["admin", "member"]),
+      nickname: z.string().optional(),
+      address: z.object({ city: z.string(), country: z.string() }),
+      createdAt: z.date(),
+    }),
+  ),
 );
 ```
 
@@ -82,7 +84,7 @@ message User {
 }
 ```
 
-`User`は依然としてごく普通の`z.object()`（Standard Schema）です — `User.parse(...)` / `validateWith(User, …)`はこれまでと同様に使えます。`zodem.message()`は**同じスキーマインスタンス**をprotobufのフルネームで登録するだけで、walkerが参照を解決できるようにします。フィールドメタデータ（`proto`/`field`/`llm`など）は`zodem.meta(schema, { … })`で付与でき、スキーマをクローンしません。
+`User`は**`ZodemSchema`**です — ベンダースキーマ（Zod、Valibotなど）を包む薄いラッパーで、Standard Schemaとしても動作します。`validateWith(User, …)`や`User.vendor`でベンダー固有のAPIにアクセスできます。`zodem.message()`はそのラッパーをprotobufフルネームで登録し、walkerが参照を解決できるようにします。フィールドメタデータ（`proto`/`field`/`llm`など）は`zodem.schema(vendor).meta({ … })`で付与でき、ベンダースキーマはクローンしません。
 
 ## クイックスタート
 
@@ -205,10 +207,10 @@ Usage:
 | `z.lazy(() => Registered)` | 自己参照 | 安定した識別のため、必ず`zodem.message()`に解決される必要がある |
 | `.optional()` | proto3 `optional` | |
 | `.nullable()` | `google.protobuf.*Value` ラッパー | `null`とabsentはどちらも"not set"にデコードされる |
-| `zodem.meta(schema, { proto })` | 推論されたスカラー型を上書きする | 例: `"sint32"`、`"fixed64"` |
-| `zodem.meta(schema, { field })` | ワイヤーのフィールド番号を固定する | 既存の`.proto`を取り込むための抜け道 |
-| `zodem.meta(schema, { name })` | 入れ子のメッセージ/enum 名を上書きする | |
-| `zodem.meta(schema, { validate: false })` | このフィールドのprotovalidate ルールを抑制する | `validate` 設定フラグを上書きする。[バリデーション](#バリデーション) を参照 |
+| `zodem.schema(T).meta({ proto })` | 推論されたスカラー型を上書きする | 例: `"sint32"`、`"fixed64"` |
+| `zodem.schema(T).meta({ field })` | ワイヤーのフィールド番号を固定する | 既存の`.proto`を取り込むための抜け道 |
+| `zodem.schema(T).meta({ name })` | 入れ子のメッセージ/enum 名を上書きする | |
+| `zodem.schema(T).meta({ validate: false })` | このフィールドのprotovalidate ルールを抑制する | `validate` 設定フラグを上書きする。[バリデーション](#バリデーション) を参照 |
 
 `.nullable()`はwell-knownなラッパー型を持つすべてのスカラー（`string`、`bool`、`int32`/`int64`、`uint32`/`uint64`、`float`/`double`、`bytes`）をラップします — `sint*`/`fixed*`にはラッパーが存在しないため、代わりに例外を投げます。
 
@@ -395,7 +397,7 @@ toJsonSchema(CreateUserResponse);
 CreateUserResponse.parse(JSON.parse(llmResponseJson)); // 返ってきた内容を検証する
 ```
 
-`zodem.meta(schema, { llm })`はLLM向けの形状専用の抜け道です — `false`はフィールドを省略し、`{ name }`はそれをリネームします — どちらの場合もワイヤー/proto の形状とは独立しています。`@zodem/llm`はJSON Schema化の前にzodemメタデータを取り除くため、Tool スキーマに漏れることはありません。ランタイム検証は`@zodem/core`の`validateWith` / `safeValidateWith`（Standard Schemaの`~standard.validate`、同期/非同期）で共通化できます。
+`zodem.schema(field).meta({ llm })`はLLM向けの形状専用の抜け道です — `false`はフィールドを省略し、`{ name }`はそれをリネームします — どちらの場合もワイヤー/proto の形状とは独立しています。`@zodem/llm`はJSON Schema化の前にzodemメタデータを取り除くため、Tool スキーマに漏れることはありません。ランタイム検証は`@zodem/core`の`validateWith` / `safeValidateWith`（Standard Schemaの`~standard.validate`、同期/非同期）で共通化できます。
 
 `toOpenAiTool` / `toAnthropicTool` / `toGeminiTool`は1 つのメソッドの入力スキーマをそれぞれのベンダーのTool-call フォーマットでラップし、`toolsForService(fullName, vendor)`は登録済みの`zodem.service()`のすべてのメソッドを一度に処理します。Geminiの関数宣言スキーマ（OpenAPI 3.0のサブセット）は`$ref`をサポートしていません — 本当に自己参照的な入力（`z.lazy()`）はGemini向けには表現できないため、`toGeminiTool`は壊れた出力を返す代わりにエラーを投げます。それ以外はすべて自動的にインライン化されます（Zodのデフォルトの挙動であり、`@zodem/llm` 自身が何かをする必要はありません）。
 

@@ -1,4 +1,4 @@
-import type { StandardSchemaV1 } from "@standard-schema/spec";
+import type { ZodemSchema } from "./schema.js";
 import type { ScalarName } from "./ir.js";
 
 export interface ZodemFieldMeta {
@@ -18,14 +18,14 @@ export type ZodemMeta =
   | { kind: "message"; fullName: string; package: string }
   | { kind: "bytes" };
 
-export interface RegisteredMessage<S extends StandardSchemaV1 = StandardSchemaV1> {
+export interface RegisteredMessage<S extends ZodemSchema = ZodemSchema> {
   fullName: string;
   schema: S;
 }
 
 export interface ZodemMethodDef<
-  In extends StandardSchemaV1 = StandardSchemaV1,
-  Out extends StandardSchemaV1 = StandardSchemaV1,
+  In extends ZodemSchema = ZodemSchema,
+  Out extends ZodemSchema = ZodemSchema,
 > {
   input: In;
   output: Out;

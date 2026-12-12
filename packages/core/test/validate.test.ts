@@ -12,17 +12,17 @@ import {
 } from "../src/index.js";
 
 describe("validateWith: Zod", () => {
-  const schema = z.object({ id: z.string().uuid(), n: z.number().int() });
+  const wrapped = zodem.schema(z.object({ id: z.string().uuid(), n: z.number().int() }));
 
   it("accepts valid input", async () => {
-    const data = await validateWith(schema, { id: "550e8400-e29b-41d4-a716-446655440000", n: 1 });
+    const data = await validateWith(wrapped, { id: "550e8400-e29b-41d4-a716-446655440000", n: 1 });
     expect(data.n).toBe(1);
   });
 
   it("throws StandardValidationError with normalized issues", async () => {
-    await expect(validateWith(schema, { id: "nope", n: 1.5 })).rejects.toBeInstanceOf(StandardValidationError);
+    await expect(validateWith(wrapped, { id: "nope", n: 1.5 })).rejects.toBeInstanceOf(StandardValidationError);
     try {
-      await validateWith(schema, { id: "nope", n: 1.5 });
+      await validateWith(wrapped, { id: "nope", n: 1.5 });
       expect.unreachable("expected validation to fail");
     } catch (e) {
       expect(e).toBeInstanceOf(StandardValidationError);
@@ -33,37 +33,41 @@ describe("validateWith: Zod", () => {
   });
 
   it("safeValidateWithSync works for sync Zod validators", () => {
-    const ok = safeValidateWithSync(schema, { id: "550e8400-e29b-41d4-a716-446655440000", n: 2 });
+    const ok = safeValidateWithSync(wrapped, { id: "550e8400-e29b-41d4-a716-446655440000", n: 2 });
     expect(ok.success).toBe(true);
   });
 });
 
 describe("validateWith: Valibot", () => {
-  const schema = v.object({
-    email: v.pipe(v.string(), v.email()),
-    age: v.pipe(v.number(), v.integer(), v.minValue(0)),
-  });
+  const wrapped = zodem.schema(
+    v.object({
+      email: v.pipe(v.string(), v.email()),
+      age: v.pipe(v.number(), v.integer(), v.minValue(0)),
+    }),
+  );
 
   it("validates and infers output", async () => {
-    const data = await validateWith(schema, { email: "a@b.co", age: 30 });
+    const data = await validateWith(wrapped, { email: "a@b.co", age: 30 });
     expect(data.email).toBe("a@b.co");
   });
 });
 
 describe("validateWith: ArkType", () => {
-  const schema = type({
-    email: "string.email",
-    age: "number.integer>=0",
-  });
+  const wrapped = zodem.schema(
+    type({
+      email: "string.email",
+      age: "number.integer>=0",
+    }),
+  );
 
   it("validates and infers output", async () => {
-    const data = await validateWith(schema, { email: "a@b.co", age: 30 });
+    const data = await validateWith(wrapped, { email: "a@b.co", age: 30 });
     expect(data.age).toBe(30);
   });
 });
 
 describe("validateWith: async Standard Schema", () => {
-  const asyncSchema = {
+  const vendor = {
     "~standard": {
       version: 1 as const,
       vendor: "test",
@@ -75,17 +79,18 @@ describe("validateWith: async Standard Schema", () => {
         return { issues: [{ message: "required non-empty string", path: [] }] };
       },
     },
-  } satisfies import("@standard-schema/spec").StandardSchemaV1<string>;
+  } satisfies StandardSchemaV1<string>;
+  const wrapped = zodem.schema(vendor);
 
   it("awaits Promise results", async () => {
-    await expect(validateWith(asyncSchema, "")).rejects.toBeInstanceOf(StandardValidationError);
-    await expect(validateWith(asyncSchema, "ok")).resolves.toBe("ok");
+    await expect(validateWith(wrapped, "")).rejects.toBeInstanceOf(StandardValidationError);
+    await expect(validateWith(wrapped, "ok")).resolves.toBe("ok");
   });
 });
 
 describe("@zodem/core without Zod at registration boundary", () => {
-  it("registers a pure Standard Schema message and reads identity metadata", () => {
-    const userSchema = {
+  it("registers a mock vendor wrapped in ZodemSchema", () => {
+    const vendor = {
       "~standard": {
         version: 1 as const,
         vendor: "mock",
@@ -96,11 +101,11 @@ describe("@zodem/core without Zod at registration boundary", () => {
           return { issues: [{ message: "expected object", path: [] }] };
         },
       },
-    } satisfies import("@standard-schema/spec").StandardSchemaV1<{ name: string }>;
+    } satisfies StandardSchemaV1<{ name: string }>;
 
-    const registered = zodem.message("acme.mock.v1.User", userSchema);
-    expect(registered).toBe(userSchema);
-    const result = safeValidateWithSync(userSchema, { name: "Ada" });
+    const registered = zodem.message("acme.mock.v1.User", zodem.schema(vendor));
+    expect(registered.vendor).toBe(vendor);
+    const result = safeValidateWithSync(registered, { name: "Ada" });
     expect(result.success).toBe(true);
   });
 });

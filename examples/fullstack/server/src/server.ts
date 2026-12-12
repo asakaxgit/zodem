@@ -3,10 +3,10 @@ import { createServer } from "node:http";
 import { Code, ConnectError, type ConnectRouter } from "@connectrpc/connect";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 import { createFrom } from "@zodem/codec";
-import { formatValidationIssues, safeValidateWith, type StandardSchemaV1 } from "@zodem/core";
+import { formatValidationIssues, safeValidateWith , type ZodemInferOutput } from "@zodem/core";
 import { zod, proto, codecs } from "@example/shared";
 
-type User = StandardSchemaV1.InferOutput<typeof zod.User>;
+type User = ZodemInferOutput<typeof zod.User>;
 
 // In-memory store. Values are domain types (validated via Standard Schema), not
 // protobuf-es messages — proto is a transport concern, not how this service

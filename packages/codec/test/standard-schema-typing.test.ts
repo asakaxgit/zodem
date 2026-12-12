@@ -1,31 +1,28 @@
 import { beforeEach, describe, expectTypeOf, it } from "vitest";
 import { z } from "zod";
-import { zodem, resetRegistry, type StandardSchemaV1 } from "@zodem/core";
+import { zodem, resetRegistry, type ZodemInferOutput } from "@zodem/core";
 import type { Codec } from "../src/codec.js";
 
 beforeEach(() => {
   resetRegistry();
 });
 
-describe("Codec<StandardSchemaV1.InferOutput<S>>", () => {
+describe("Codec<ZodemInferOutput<S>>", () => {
   it("infers output from a registered zodem.message schema", () => {
-    interface CategoryShape {
-      name: string;
-      children: CategoryShape[];
-    }
-    const categoryRef: z.ZodType<CategoryShape> = z.lazy(() => Category);
-    const Category = zodem.message(
-      "acme.cat.v1.Category",
-      z.object({
-        name: z.string(),
-        children: z.array(categoryRef),
-      }),
+    const User = zodem.message(
+      "acme.user.v1.User",
+      zodem.schema(
+        z.object({
+          name: z.string(),
+          age: z.number(),
+        }),
+      ),
     );
 
-    type Out = StandardSchemaV1.InferOutput<typeof Category>;
-    expectTypeOf<Out>().toEqualTypeOf<CategoryShape>();
+    type Out = ZodemInferOutput<typeof User>;
+    expectTypeOf<Out>().toEqualTypeOf<{ name: string; age: number }>();
 
-    type CodecForCategory = Codec<Out>;
-    expectTypeOf<CodecForCategory>().toEqualTypeOf<Codec<CategoryShape>>();
+    type CodecForUser = Codec<Out>;
+    expectTypeOf<CodecForUser>().toEqualTypeOf<Codec<{ name: string; age: number }>>();
   });
 });

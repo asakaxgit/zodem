@@ -1,10 +1,14 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { DuplicateRegistrationError, ZodemError } from "./errors.js";
-import { mergeFieldMeta, setIdentityMeta } from "./meta-store.js";
-import type { RegisteredMessage, ZodemFieldMeta, ZodemMethodDef, ZodemServiceDef } from "./registry-types.js";
+import { setIdentityMeta } from "./meta-store.js";
+import type { RegisteredMessage, ZodemMethodDef, ZodemServiceDef } from "./registry-types.js";
+import type { ZodemSchema } from "./schema.js";
+import { isZodemSchema, schema, schemaIdentity } from "./schema.js";
 
 export type { ZodemFieldMeta, ZodemMeta, ZodemMethodDef, ZodemServiceDef, RegisteredMessage } from "./registry-types.js";
 export { readFieldMeta, getIdentityMeta } from "./meta-store.js";
+export type { ZodemSchema, ZodemInferInput, ZodemInferOutput } from "./schema.js";
+export { schema, isZodemSchema, schemaIdentity } from "./schema.js";
 
 const PACKAGE_SEGMENT = /^[a-z][a-z0-9_]*$/u;
 const PASCAL_SEGMENT = /^[A-Z][A-Za-z0-9_]*$/u;
@@ -28,7 +32,7 @@ const assertFullName = (fullName: string, kind: "message" | "service"): void => 
 };
 
 const registeredNames = new Set<string>();
-const messagesByName = new Map<string, StandardSchemaV1>();
+const messagesByName = new Map<string, ZodemSchema>();
 const serviceRegistry = new Map<string, ZodemServiceDef>();
 
 const claimName = (fullName: string): void => {
@@ -36,57 +40,48 @@ const claimName = (fullName: string): void => {
   registeredNames.add(fullName);
 };
 
-const assertStandardSchema = (schema: StandardSchemaV1, label: string): void => {
-  const standard = schema["~standard"];
-  if (standard.version !== 1 || typeof standard.vendor !== "string" || typeof standard.validate !== "function") {
-    throw new ZodemError(`${label} must be a Standard Schema (StandardSchemaV1 with ~standard.validate)`);
+const assertZodemSchema = (value: ZodemSchema, label: string): void => {
+  if (!isZodemSchema(value)) {
+    throw new ZodemError(`${label} must be a zodem schema — wrap the vendor with zodem.schema(...)`);
   }
 };
 
 /**
- * Attaches zodem field metadata to a schema without cloning it — identity is
- * preserved so the walker and codecs resolve the same object references.
+ * Declares a top-level protobuf message. Pass a {@link ZodemSchema} from
+ * `zodem.schema(z.object({ ... }))` (or another Standard Schema vendor).
  */
-export const meta = <S extends StandardSchemaV1>(schema: S, patch: ZodemFieldMeta): S => {
-  assertStandardSchema(schema, "zodem.meta(schema, …)");
-  mergeFieldMeta(schema, patch);
-  return schema;
-};
-
-/**
- * Declares a top-level protobuf message backed by a Standard Schema (typically
- * `z.object()` during the Zod-backed walker phase). The same schema instance is
- * returned so `.parse()` / vendor validators keep working on it.
- */
-export const message = <S extends StandardSchemaV1>(fullName: string, schema: S): S => {
+export const message = <S extends ZodemSchema>(fullName: string, wrapped: S): S => {
   assertFullName(fullName, "message");
-  assertStandardSchema(schema, "zodem.message()");
+  assertZodemSchema(wrapped, "zodem.message()");
   claimName(fullName);
-  setIdentityMeta(schema, { kind: "message", fullName, package: packageOf(fullName) });
-  messagesByName.set(fullName, schema);
-  return schema;
+  setIdentityMeta(schemaIdentity(wrapped), { kind: "message", fullName, package: packageOf(fullName) });
+  messagesByName.set(fullName, wrapped);
+  return wrapped;
 };
 
 export const getRegisteredMessages = (): RegisteredMessage[] => {
-  return [...messagesByName.entries()].map(([fullName, schema]) => ({ fullName, schema }));
+  return [...messagesByName.entries()].map(([fullName, s]) => ({ fullName, schema: s }));
 };
 
-/** The supported spelling for a `bytes` field (registered identity, not `z.instanceof`). */
-export const bytes = (): StandardSchemaV1<Uint8Array, Uint8Array> => {
-  const schema: StandardSchemaV1<Uint8Array, Uint8Array> = {
-    "~standard": {
-      version: 1,
-      vendor: "zodem",
-      validate: (value: unknown) => {
-        if (value instanceof Uint8Array) {
-          return { value };
-        }
-        return { issues: [{ message: "Expected Uint8Array", path: [] }] };
-      },
+const bytesVendor = (): StandardSchemaV1<Uint8Array, Uint8Array> => ({
+  "~standard": {
+    version: 1,
+    vendor: "zodem",
+    validate: (value: unknown) => {
+      if (value instanceof Uint8Array) {
+        return { value };
+      }
+      return { issues: [{ message: "Expected Uint8Array", path: [] }] };
     },
-  };
-  setIdentityMeta(schema, { kind: "bytes" });
-  return schema;
+  },
+});
+
+/** The supported spelling for a `bytes` field (registered identity, not `z.instanceof`). */
+export const bytes = (): ZodemSchema<Uint8Array, Uint8Array> => {
+  const vendor = bytesVendor();
+  const wrapped = schema(vendor);
+  setIdentityMeta(vendor, { kind: "bytes" });
+  return wrapped;
 };
 
 /** Declares a gRPC/Connect service made of `zodem.message` request/response pairs. */
@@ -112,4 +107,4 @@ export const resetRegistry = (): void => {
   serviceRegistry.clear();
 };
 
-export const zodem = { message, service, bytes, meta };
+export const zodem = { message, service, bytes, schema };

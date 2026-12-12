@@ -2,10 +2,10 @@ import { useMemo, useState } from "react";
 import { createClient, ConnectError } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import { asInit } from "@zodem/codec";
-import { safeValidateWithSync, type StandardSchemaV1 } from "@zodem/core";
+import { safeValidateWithSync , type ZodemInferOutput } from "@zodem/core";
 import { zod, proto, codecs } from "@example/shared";
 
-type User = StandardSchemaV1.InferOutput<typeof zod.User>;
+type User = ZodemInferOutput<typeof zod.User>;
 
 const transport = createConnectTransport({ baseUrl: "/" });
 const client = createClient(proto.UserService, transport);

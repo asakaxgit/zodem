@@ -21,6 +21,7 @@ const zodDefType = (schema: object): string | undefined => {
 };
 
 /** Runtime check for Zod 4 library-author `_zod.def` shape (walker / @zodem/llm boundary). */
+/** Whether a Standard Schema *vendor* value is a Zod schema (library-author `_zod.def`). */
 export const isZodSchema = (schema: StandardSchemaV1): schema is AnyZodSchema & StandardSchemaV1 => {
   if (typeof schema !== "object" || schema === null) return false;
   return zodDefType(schema) !== undefined;
@@ -29,7 +30,7 @@ export const isZodSchema = (schema: StandardSchemaV1): schema is AnyZodSchema & 
 export const requireZodSchema = (schema: StandardSchemaV1, context: string): AnyZodSchema => {
   if (!isZodSchema(schema)) {
     throw new ZodemError(
-      `"${context}" must use a Zod object schema until the multi-vendor walker lands (Phase 3); pass z.object({ ... }) to zodem.message()`,
+      `"${context}" must use a Zod object schema until the multi-vendor walker lands (Phase 3); pass zodem.schema(z.object({ ... })) to zodem.message()`,
     );
   }
   return schema;

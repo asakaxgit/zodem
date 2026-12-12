@@ -1,18 +1,18 @@
 import type { z } from "zod";
-import { getRegisteredServices, isZodSchema, ZodemError, type StandardSchemaV1 } from "@zodem/core";
+import { getRegisteredServices, isZodVendorSchema, ZodemError, type ZodemSchema } from "@zodem/core";
 import { toJsonSchema, type JsonSchema } from "./schema.js";
 
 export interface ToolInput {
   name: string;
   description?: string;
-  input: StandardSchemaV1;
+  input: ZodemSchema;
 }
 
-const asZodInput = (schema: StandardSchemaV1): z.core.$ZodType => {
-  if (!isZodSchema(schema)) {
+const asZodInput = (wrapped: ZodemSchema): z.core.$ZodType => {
+  if (!isZodVendorSchema(wrapped.vendor)) {
     throw new ZodemError("tool input must be a Zod schema until @zodem/llm adds StandardJSONSchema support (Phase 2)");
   }
-  return schema;
+  return wrapped.vendor;
 };
 
 export interface OpenAiTool {

@@ -6,12 +6,12 @@
 "@zodem/llm": major
 ---
 
-`@zodem/core` now targets [@standard-schema/spec](https://github.com/standard-schema/standard-schema) (`StandardSchemaV1`) instead of Zod-only registration:
+`@zodem/core` now targets [@standard-schema/spec](https://github.com/standard-schema/standard-schema) via a thin **`ZodemSchema`** wrapper instead of Zod-only registration:
 
-- **`zodem.message(fullName, schema)`** accepts a Standard Schema (typically `z.object({...})`), not a raw Zod shape.
-- **`zodem.meta(schema, patch)`** replaces Zod `.meta({ proto, field, name, validate, llm })` for zodem-owned metadata without cloning schemas.
+- **`zodem.schema(vendor)`** wraps any Standard Schema vendor; **`ZodemSchema.meta(patch)`** replaces Zod `.meta({ proto, field, name, validate, llm })` and top-level `zodem.meta()` for zodem-owned metadata without cloning the vendor.
+- **`zodem.message(fullName, schema)`** / **`zodem.bytes()`** accept and return `ZodemSchema`; use **`.vendor`** for vendor-specific APIs.
 - **Identity/metadata** live in zodem-owned `WeakMap`s (`getIdentityMeta`, `readFieldMeta`); **`zodemRegistry`** and `z.globalRegistry` reads are removed.
-- **`validateWith` / `safeValidateWith` / `safeValidateWithSync`** and **`StandardValidationError`** provide vendor-neutral runtime validation.
+- **`validateWith` / `safeValidateWith` / `safeValidateWithSync`** and **`StandardValidationError`** validate through the wrapper (delegating to the vendor's `~standard.validate`).
 - **`zod`** is an optional peer dependency of `@zodem/core`; the protobuf walker still requires Zod until Phase 3.
 
-Update call sites to pass `z.object(...)` and use `zodem.meta()` for wire/LLM overrides.
+Update call sites to `zodem.schema(z.object({...}))` (or other vendors) and `.meta()` on the wrapper for wire/LLM overrides.

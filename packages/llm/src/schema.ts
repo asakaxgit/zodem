@@ -1,4 +1,4 @@
-import type { ZodemFieldMeta } from "@zodem/core";
+import { isZodemSchema, isZodVendorSchema, type ZodemFieldMeta, type ZodemSchema, ZodemError } from "@zodem/core";
 import { z } from "zod";
 import { readZodemMeta } from "./meta.js";
 
@@ -27,6 +27,14 @@ const ZODEM_META_KEY_SET = new Set<string>(ZODEM_META_KEYS);
  * touch Zod internals (`z.ZodArray`/`z.ZodObject` expose their element/shape
  * publicly).
  */
+const isZodShapeField = (field: unknown): field is z.core.$ZodType => {
+  return typeof field === "object" && field !== null && "_zod" in field;
+};
+
+const isShapeField = (field: unknown): field is ZodemSchema | z.core.$ZodType => {
+  return isZodemSchema(field) || isZodShapeField(field);
+};
+
 const applyLlmMeta = (schema: z.core.$ZodType): z.core.$ZodType => {
   if (schema instanceof z.ZodObject) {
     // `z.ZodObject`'s default shape type param is `$ZodLooseShape =
@@ -38,7 +46,11 @@ const applyLlmMeta = (schema: z.core.$ZodType): z.core.$ZodType => {
       const meta = readZodemMeta(fieldSchema);
       if (meta.llm === false) continue;
       const outKey = meta.llm?.name ?? key;
-      rebuilt[outKey] = applyLlmMeta(fieldSchema);
+      if (!isShapeField(fieldSchema)) {
+        throw new ZodemError("toJsonSchema() object fields must be Zod schemas or zodem.schema() wrappers");
+      }
+      const zodField = asZodInput(fieldSchema);
+      rebuilt[outKey] = applyLlmMeta(zodField);
     }
     const rebuiltObject = z.object(rebuilt);
     // Rebuilding drops any meta (e.g. a top-level .describe()) set directly
@@ -87,12 +99,20 @@ const stripZodemKeysObject = (node: Record<string, unknown>): JsonSchema => {
  * more limited for zero benefit.
  *
  * Handles two things `z.toJSONSchema` doesn't do on its own:
- * `.meta({ llm })` field renaming/omission (via `zodem.meta()` / `readFieldMeta`),
+ * `.meta({ llm })` field renaming/omission (via `ZodemSchema.meta()` / `readFieldMeta`),
  * and stripping any zodem metadata keys that `z.toJSONSchema` still merges into
  * its output with no filtering (verified against Zod 4.6.5's source).
  */
-export const toJsonSchema = (schema: z.core.$ZodType, opts?: ToJsonSchemaOptions): JsonSchema => {
-  const shaped = applyLlmMeta(schema);
+const asZodInput = (schema: ZodemSchema | z.core.$ZodType): z.core.$ZodType => {
+  const vendor = isZodemSchema(schema) ? schema.vendor : schema;
+  if (!isZodVendorSchema(vendor)) {
+    throw new ZodemError("toJsonSchema() requires a Zod vendor schema until multi-vendor JSON Schema lands");
+  }
+  return vendor;
+};
+
+export const toJsonSchema = (schema: ZodemSchema | z.core.$ZodType, opts?: ToJsonSchemaOptions): JsonSchema => {
+  const shaped = applyLlmMeta(asZodInput(schema));
   const raw = z.toJSONSchema(shaped, { target: opts?.target ?? "draft-2020-12" });
   return stripZodemKeysObject(raw);
 };

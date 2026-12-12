@@ -29,7 +29,7 @@ export const mergeFieldMeta = (schema: object, patch: ZodemFieldMeta): void => {
 };
 
 /**
- * Reads zodem field metadata attached via `zodem.meta()`. Each key is
+ * Reads zodem field metadata attached via `ZodemSchema.meta()`. Each key is
  * validated here rather than asserted, so typos like `{ proto: "flaot" }`
  * fail at walk time instead of silently reaching emitted `.proto`.
  */

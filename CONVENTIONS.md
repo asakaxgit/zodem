@@ -106,8 +106,9 @@ the same pattern throughout:
   `unknown` where the runtime value may be a Message class; **outputs/encode
   inputs** use `object`, not `Record<string, unknown>`.
 - **`packages/core/src/meta-store.ts`**'s `readFieldMeta()` reads zodem-owned
-  metadata from a `WeakMap` keyed by schema object identity (`zodem.meta()`
-  attaches field/proto/llm overrides without cloning the schema). Each key is
+  metadata from a `WeakMap` keyed by vendor schema object identity (`ZodemSchema.meta()`
+  / `zodem.schema(vendor).meta()` attaches field/proto/llm overrides without cloning the vendor).
+  Each key is
   checked, not asserted into `ZodemFieldMeta`. Message/bytes identity uses the
   same store (`getIdentityMeta()`), not Zod's `z.registry` / `z.globalRegistry`.
 - **`packages/codec/src/protobuf.ts`**'s `asInit()`/`createFrom()` are the
