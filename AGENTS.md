@@ -35,7 +35,7 @@ Follow existing policy:
 
 - **Branch names:** descriptive prefixes only (`feat/…`, `fix/…`, `chore/…`, `docs/…`). Never `agent-…`.
 - **Commits:** small, focused, **English** messages.
-- **Before opening or updating a PR**, run the full local CI sequence (after `pnpm install` on a fresh clone, run `pnpm build` then `pnpm install` once so the `zodem` bin links):
+- **Before opening or updating a PR**, run the full local CI sequence (after `pnpm install` on a fresh clone, run `pnpm build` then `rm -rf examples/fullstack/shared/node_modules && pnpm install` so the `zodem` bin links under pnpm 11):
 
   ```bash
   pnpm build

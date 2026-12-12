@@ -8,7 +8,7 @@
 [![Zod](https://img.shields.io/badge/zod-4.6.5-3E67B1)](https://zod.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6)](https://www.typescriptlang.org/)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-339933)](https://nodejs.org)
-[![pnpm](https://img.shields.io/badge/pnpm-10.34-F69220)](https://pnpm.io)
+[![pnpm](https://img.shields.io/badge/pnpm-11.11-F69220)](https://pnpm.io)
 
 **zodem**はZod スキーマをそのままワイヤーコントラクトに変換します。`zodem.message()`を一つ書くだけで、`.proto` ファイル、リファクタしても壊れない安定したprotobuf フィールド番号、そしてZod 形式の値とワイヤー上のバイト列を相互変換するランタイムコーデックが手に入ります — 同じスキーマがブラウザのフォーム *と* サーバーハンドラの両方を検証します。
 
