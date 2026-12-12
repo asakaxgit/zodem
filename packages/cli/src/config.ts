@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { createJiti } from "jiti";
 
-export type ZodemConfig = {
+export interface ZodemConfig {
   /** glob patterns (relative to the config file) for modules that call zodem.message() / zodem.service() */
   entry: string[];
   /** directory (relative to the config file) generated .proto files are written under */
@@ -11,17 +11,17 @@ export type ZodemConfig = {
   lockfile: string;
   /** emit protovalidate (buf.validate) field options from Zod checks. Default false — existing output stays byte-identical unless opted in. */
   validate?: boolean;
-};
+}
 
 export const defineConfig = (config: ZodemConfig): ZodemConfig => {
   return config;
 };
 
-export type LoadedConfig = {
+export interface LoadedConfig {
   config: ZodemConfig;
   configPath: string;
   root: string;
-};
+}
 
 const isZodemConfig = (v: Partial<ZodemConfig> | undefined): v is ZodemConfig => {
   return !!v && Array.isArray(v.entry) && !!v.outDir && !!v.lockfile;

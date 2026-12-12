@@ -1,14 +1,14 @@
 import type { IREnum, IRField, IRMessage, IRReserved, IRRuleSet, IRRuleValue, IRService, IRType, WellKnownTypeName } from "@zodem/core";
 import { upperSnake } from "@zodem/core";
 
-export type EmitFileInput = {
+export interface EmitFileInput {
   package: string;
   messages: IRMessage[];
   services: IRService[];
   imports: Iterable<string>;
   /** Render protovalidate (buf.validate) field options from IRField.rules. Default false — existing output stays byte-identical unless opted in. */
   validate?: boolean;
-};
+}
 
 const shortName = (fullName: string): string => {
   return fullName.split(".").pop()!;
@@ -186,7 +186,7 @@ export const outputPathFor = (packageName: string): string => {
   return `${segments.join("/")}/${fileBase}.proto`;
 };
 
-const WKT_IMPORT: Partial<Record<WellKnownTypeName, string>> = {
+const WKT_IMPORT = {
   "google.protobuf.Timestamp": "google/protobuf/timestamp.proto",
   "google.protobuf.Value": "google/protobuf/struct.proto",
   "google.protobuf.Struct": "google/protobuf/struct.proto",
@@ -199,7 +199,7 @@ const WKT_IMPORT: Partial<Record<WellKnownTypeName, string>> = {
   "google.protobuf.BoolValue": "google/protobuf/wrappers.proto",
   "google.protobuf.StringValue": "google/protobuf/wrappers.proto",
   "google.protobuf.BytesValue": "google/protobuf/wrappers.proto",
-};
+} satisfies Partial<Record<WellKnownTypeName, string>>;
 
 const collectTypeImports = (
   type: IRType,

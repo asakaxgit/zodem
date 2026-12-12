@@ -8,10 +8,10 @@ import {
 import { loadLock, writeLock } from "@zodem/core/node";
 import { loadConfig } from "./config.js";
 
-export type RenameResult = {
+export interface RenameResult {
   lockPath: string;
   summary: string;
-};
+}
 
 const withLock = async (cwd: string, mutate: (lock: LockFile) => string): Promise<RenameResult> => {
   const { config, root } = await loadConfig(cwd);

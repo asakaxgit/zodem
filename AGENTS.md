@@ -27,7 +27,8 @@ Source of truth, in order:
 Follow existing policy:
 
 - **Fix types at boundaries**; do not add `as` casts or new `biome-ignore` suppressions to satisfy lint. Vendor and toolchain crossings belong in named, single-purpose boundary functions (see `CONVENTIONS.md`).
-- Keep **`type` over `interface`** (`style.useConsistentTypeDefinitions`) — required for implicit index signatures in this codebase.
+- **`interface` for object shapes, `type` for unions/aliases** — see `CONVENTIONS.md`; public APIs use `object`/`unknown` at boundaries, not `Record<string, unknown>`, so interfaces need no casts.
+- Prefer **`satisfies`** on config literals and lookup tables to validate against a type without widening literals or using `as` (see `CONVENTIONS.md`).
 - **`pnpm example:generate:check`** must stay green; if schemas change, regenerate and commit `.proto`/lockfile intentionally and call that out in the PR.
 
 ## Git, PR, and release discipline

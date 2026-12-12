@@ -16,25 +16,25 @@ import { loadLock, writeLock } from "@zodem/core/node";
 import { computeFileImports, emitProto, outputPathFor } from "@zodem/proto";
 import { loadConfig } from "./config.js";
 
-export type GenerateOptions = {
+export interface GenerateOptions {
   cwd: string;
   check: boolean;
   allowBreaking: boolean;
-};
+}
 
-export type GeneratedFile = {
+export interface GeneratedFile {
   path: string;
   content: string;
-};
+}
 
-export type GenerateResult = {
+export interface GenerateResult {
   /** true if any on-disk .proto output or the lockfile would change (or did change, outside --check) */
   changed: boolean;
   warnings: string[];
   files: GeneratedFile[];
   lockPath: string;
   lockContent: string;
-};
+}
 
 const packageOf = (fullName: string): string => {
   const parts = fullName.split(".");

@@ -1,5 +1,9 @@
 import { create, type DescMessage, type MessageInitShape, type MessageShape } from "@bufbuild/protobuf";
 
+const isRecord = (v: unknown): v is Record<string, unknown> => {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+};
+
 /**
  * Bridges a codec's `encode()` output into protobuf-es's generated init
  * types. The shape is guaranteed by construction — the codec is compiled
@@ -8,7 +12,10 @@ import { create, type DescMessage, type MessageInitShape, type MessageShape } fr
  * place it's stated, so no caller needs `as never` to pass a codec's output
  * to `create()` or a generated Connect client method.
  */
-export const asInit = <Desc extends DescMessage>(schema: Desc, value: Record<string, unknown>): MessageInitShape<Desc> => {
+export const asInit = <Desc extends DescMessage>(schema: Desc, value: object): MessageInitShape<Desc> => {
+  if (!isRecord(value)) {
+    throw new Error(`asInit: expected a plain object for "${schema.typeName}", got ${typeof value}`);
+  }
   // Every real key `Codec.encode()` produces is either a plain field's own
   // `localName` or a oneof group's `localName` (protobuf-es's naming for
   // the `{ case, value }` accessor) — this is what the cast below actually
@@ -29,6 +36,6 @@ export const asInit = <Desc extends DescMessage>(schema: Desc, value: Record<str
 };
 
 /** `create(schema, asInit(schema, value))` in one call. */
-export const createFrom = <Desc extends DescMessage>(schema: Desc, value: Record<string, unknown>): MessageShape<Desc> => {
+export const createFrom = <Desc extends DescMessage>(schema: Desc, value: object): MessageShape<Desc> => {
   return create(schema, asInit(schema, value));
 };

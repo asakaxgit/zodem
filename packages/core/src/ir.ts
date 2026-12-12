@@ -44,7 +44,7 @@ export type IRLabel = "singular" | "optional" | "repeated";
 
 export type IRRuleValue = string | number | bigint | boolean;
 
-export type IRRuleSet = {
+export interface IRRuleSet {
   /** protovalidate rule group matching the wire type: "string" | "int32" | … | "repeated" | "map" */
   group: string;
   /** rule name -> literal, e.g. { min_len: 1, email: true }; insertion order is emission order */
@@ -54,9 +54,9 @@ export type IRRuleSet = {
   /** map key/value rules */
   keys?: IRRuleSet;
   values?: IRRuleSet;
-};
+}
 
-export type IRField = {
+export interface IRField {
   /** proto field name (snake_case) */
   name: string;
   /** original Zod object key */
@@ -79,9 +79,9 @@ export type IRField = {
    */
   rules?: IRRuleSet;
   warnings: string[];
-};
+}
 
-export type IROneof = {
+export interface IROneof {
   name: string;
   /** the Zod object key on the parent that holds the discriminated union */
   zodFieldKey: string;
@@ -89,18 +89,23 @@ export type IROneof = {
   discriminatorKey: string;
   /** proto field names of the member fields, in declaration order */
   fields: string[];
-};
+}
 
-export type IRReserved = {
+export interface IRReserved {
   number: number;
   name: string;
-};
+}
 
-export type IRMessage = {
+export interface IRMessageNested {
+  messages: IRMessage[];
+  enums: IREnum[];
+}
+
+export interface IRMessage {
   fullName: string;
   fields: IRField[];
   oneofs: IROneof[];
-  nested: { messages: IRMessage[]; enums: IREnum[] };
+  nested: IRMessageNested;
   /** filled by lock sync */
   reserved: IRReserved[];
   /**
@@ -112,39 +117,39 @@ export type IRMessage = {
    * ordinary user-defined message.
    */
   isListWrapper?: boolean;
-};
+}
 
-export type IREnumValue = {
+export interface IREnumValue {
   name: string;
   zodValue: string;
   number?: number;
-};
+}
 
-export type IREnum = {
+export interface IREnum {
   fullName: string;
   values: IREnumValue[];
   reserved: IRReserved[];
-};
+}
 
-export type IRMethod = {
+export interface IRMethod {
   name: string;
   input: string;
   output: string;
   clientStreaming: boolean;
   serverStreaming: boolean;
   warnings: string[];
-};
+}
 
-export type IRService = {
+export interface IRService {
   fullName: string;
   methods: IRMethod[];
-};
+}
 
-export type IRFile = {
+export interface IRFile {
   package: string;
   path: string;
   imports: string[];
   messages: IRMessage[];
   enums: IREnum[];
   services: IRService[];
-};
+}

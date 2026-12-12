@@ -6,7 +6,10 @@ const isRecord = (v: unknown): v is Record<string, unknown> => {
   return typeof v === "object" && v !== null;
 };
 
-type OneofAdt = { case?: string; value?: unknown };
+interface OneofAdt {
+  case?: string;
+  value?: unknown;
+}
 
 /** protobuf-es models a `oneof` as an ADT: `{ case: "<member>", value: … }`, or `{ case: undefined }` when unset. */
 const isOneofAdt = (v: unknown): v is OneofAdt => {
@@ -20,36 +23,32 @@ const isOneofAdt = (v: unknown): v is OneofAdt => {
  * protobuf-es code, so it works for both requests (encode) and responses
  * (decode) on either side of a Connect call.
  */
-export type Codec<T = Record<string, unknown>> = {
-  encode(value: T): Record<string, unknown>;
+export interface Codec<T extends object = object> {
   /**
-   * `unknown`, not `Record<string, unknown>`: the real input is a
-   * protobuf-es generated `Message` instance, which has no index signature
-   * and so isn't structurally assignable to `Record<string, unknown>` —
-   * every caller would need `as unknown as Record<string, unknown>` to call
-   * this otherwise. decode reads fields off it dynamically regardless of
-   * its static type, so `unknown` is both accurate and cast-free for callers.
+   * Plain-object wire/init shape for protobuf-es. `object`, not
+   * `Record<string, unknown>`, so interface-typed Zod inferences (e.g.
+   * recursive fixtures) pass through with no cast.
+   */
+  encode(value: T): object;
+  /**
+   * `unknown`, not `object`: the real input is often a protobuf-es generated
+   * `Message` class instance, which has no index signature and is not
+   * assignable to open record types — callers must not need a cast to call
+   * this. decode reads fields dynamically regardless of static type.
    */
   decode(message: unknown): T;
-};
+}
 
-type CompiledMessage = {
-  /**
-   * `unknown`, not `Record<string, unknown>` — same reasoning as `Codec.decode`
-   * above: the value genuinely arrives untyped from either side of the wire
-   * (a nested field's raw value on decode, an arbitrary Zod value on encode),
-   * so it's validated once here, at the one place each compiled step is
-   * invoked, instead of forcing every call site to assert first.
-   */
-  encode(value: unknown): Record<string, unknown>;
-  decode(message: unknown): Record<string, unknown>;
-};
+interface CompiledMessage {
+  encode(value: unknown): object;
+  decode(message: unknown): object;
+}
 
-type CompileCtx = {
+interface CompileCtx {
   allMessages: ReadonlyMap<string, IRMessage>;
   allEnums: ReadonlyMap<string, IREnum>;
   cache: Map<string, CompiledMessage>;
-};
+}
 
 const identity = (v: unknown): unknown => v;
 
@@ -204,13 +203,13 @@ const compileScalarLike = (
   }
 };
 
-type FieldPlan = {
+interface FieldPlan {
   zodKey: string;
   protoKey: string;
   nullable: boolean;
   encode: (v: unknown) => unknown;
   decode: (v: unknown) => unknown;
-};
+}
 
 const compileField = (f: IRField, ctx: CompileCtx): FieldPlan => {
   const protoKey = snakeToCamel(f.name);
@@ -229,12 +228,12 @@ const compileField = (f: IRField, ctx: CompileCtx): FieldPlan => {
   return { zodKey, protoKey, nullable: f.nullable ?? false, encode: single.encode, decode: single.decode };
 };
 
-type OneofPlan = {
+interface OneofPlan {
   zodFieldKey: string;
   protoKey: string;
   encode: (value: unknown) => { case: string; value: unknown };
-  decode: (adt: OneofAdt) => Record<string, unknown> | undefined;
-};
+  decode: (adt: OneofAdt) => object | undefined;
+}
 
 const compileOneof = (o: IROneof, parentMsg: IRMessage, ctx: CompileCtx): OneofPlan => {
   const protoKey = snakeToCamel(o.name);

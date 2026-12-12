@@ -12,6 +12,12 @@ const isRecord = (v: unknown): v is Record<string, unknown> => {
   return typeof v === "object" && v !== null;
 };
 
+/** `Codec.encode()` returns `object`; tests assert on fields via a plain-record view. */
+const asRecord = (value: object): Record<string, unknown> => {
+  if (!isRecord(value)) throw new Error(`expected plain object, got ${typeof value}`);
+  return value;
+};
+
 const synced = (): IRMessage[] => {
   const walked = walkRegistry();
   const lock = loadLock("/nonexistent/zodem.lock.json");
@@ -45,7 +51,7 @@ describe("codec: scalars and nesting round-trip", () => {
       address: { city: "NYC", country: "US" },
       createdAt,
     };
-    const proto = codec.encode(zodValue);
+    const proto = asRecord(codec.encode(zodValue));
     expect(proto.id).toBe("u1");
     expect(proto.age).toBe(30);
     expect(proto.role).toBe(1); // ROLE_ADMIN = 1
@@ -94,7 +100,7 @@ describe("codec: discriminated union <-> oneof ADT", () => {
     const codec = createCodecs(synced()).get("acme.a.v1.Container")!;
 
     const zodValue = { shape: { kind: "circle" as const, radius: 5 } };
-    const proto = codec.encode(zodValue);
+    const proto = asRecord(codec.encode(zodValue));
     expect(proto.shape).toEqual({ case: "circle", value: { radius: 5 } });
 
     const back = codec.decode(proto);
@@ -122,7 +128,7 @@ describe("codec: maps", () => {
     zodem.message("acme.a.v1.A", { rolesByUser: z.record(z.string(), z.enum(["admin", "member"])) });
     const codec = createCodecs(synced()).get("acme.a.v1.A")!;
     const value = { rolesByUser: { alice: "admin" as const, bob: "member" as const } };
-    const proto = codec.encode(value);
+    const proto = asRecord(codec.encode(value));
     expect(proto.rolesByUser).toEqual({ alice: 1, bob: 2 }); // ROLE_ADMIN=1, ROLE_MEMBER=2
     expect(codec.decode(proto)).toEqual(value);
   });
@@ -130,10 +136,10 @@ describe("codec: maps", () => {
 
 describe("codec: z.lazy() recursion", () => {
   it("round-trips a self-referential tree without hitting the stale-placeholder bug", () => {
-    type CategoryShape = {
+    interface CategoryShape {
       name: string;
       children: CategoryShape[];
-    };
+    }
     // `categoryRef` breaks the self-reference cycle: it has a fixed, explicit
     // type that doesn't depend on inferring `Category`'s type, so `Category`
     // can in turn be inferred from `zodem.message()`'s return with no cast.
@@ -155,7 +161,7 @@ describe("codec: z.lazy() recursion", () => {
       ],
     };
 
-    const proto = codec.encode(value);
+    const proto = asRecord(codec.encode(value));
     expect(proto.children).toHaveLength(2);
     const children = proto.children;
     if (!Array.isArray(children) || !isRecord(children[1])) throw new Error("expected proto.children[1] to be an object");
@@ -172,7 +178,7 @@ describe("codec: synthesized list-wrapper messages (nested repeated/map values)"
     const codec = createCodecs(synced()).get("acme.a.v1.A")!;
     const value = { matrix: [["a", "b"], ["c"]] };
 
-    const proto = codec.encode(value);
+    const proto = asRecord(codec.encode(value));
     // on the wire this is `repeated MatrixList matrix`, each a { values: [...] } message —
     // but the codec must hide that entirely; the Zod side never sees a wrapper object.
     expect(proto.matrix).toEqual([{ values: ["a", "b"] }, { values: ["c"] }]);
@@ -184,7 +190,7 @@ describe("codec: synthesized list-wrapper messages (nested repeated/map values)"
     const codec = createCodecs(synced()).get("acme.a.v1.A")!;
     const value = { groups: { fruits: ["apple", "banana"], veggies: ["carrot"] } };
 
-    const proto = codec.encode(value);
+    const proto = asRecord(codec.encode(value));
     expect(proto.groups).toEqual({ fruits: { values: ["apple", "banana"] }, veggies: { values: ["carrot"] } });
     expect(codec.decode(proto)).toEqual(value);
   });

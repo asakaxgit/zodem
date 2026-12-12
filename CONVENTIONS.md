@@ -4,14 +4,68 @@ The rules this codebase follows and why, not just what to run. `pnpm lint` enfor
 this (`biome.json`) — this document is for the reasoning Biome's error message doesn't have
 room for, and for the handful of things it can't check at all.
 
-## `type` over `interface`
+## `interface` for object shapes, `type` for unions and aliases
 
-`style.useConsistentTypeDefinitions` (`style: "type"`). Not purely
-cosmetic: a `type` alias for an object shape gets an implicit index
-signature that an `interface` doesn't, which is what lets a value typed via
-one satisfy a `Record<string, unknown>`-shaped parameter with no cast. See
-`packages/codec/test/codec.test.ts`'s recursive `CategoryShape` fixture for a
-case where this mattered in practice.
+**Convention:** use `interface` for plain object shapes (IR nodes, config bags,
+tool descriptors, …). Reserve `type` for unions, intersections, tuples,
+mapped/conditional types, and primitive or function aliases (`ScalarName`,
+`IRType`, `VendorTool`, …).
+
+`style.useConsistentTypeDefinitions` is **off** in `biome.json`: Biome only
+supports "all `type`" or "all `interface`", not this mixed rule — humans and
+review carry the split.
+
+The old "always `type`" rule existed because `type Foo = { … }` picked up an
+implicit index signature, so values typed as `Foo` satisfied
+`Record<string, unknown>` parameters without a cast — while the same shape as
+an `interface` did not. That forced awkward `type` aliases (see historical
+discussion in git history). **Fix:** widen boundaries instead of forcing every
+object through `Record<string, unknown>`:
+
+- `Codec.encode()` takes/returns **`object`** (not `Record<string, unknown>`)
+  so interface-typed Zod inferences work (`packages/codec/test/codec.test.ts`'s
+  recursive `CategoryShape` fixture uses `interface` again).
+- `Codec.decode()` / protobuf-es `Message` inputs stay **`unknown`**, not
+  `Record<string, unknown>` — class instances still lack index signatures
+  ([#10](https://github.com/asakaxgit/zodem/pull/10)).
+- `asInit()` / `createFrom()` accept **`object`** (validated as a plain record
+  inside before the protobuf-es crossing).
+
+Internal dynamic builders may still use `Record<string, unknown>` locals; only
+**public parameter/return types** stay interface-friendly.
+
+## Prefer `satisfies` for literals and lookup tables
+
+Use TypeScript's `satisfies` operator when a value should be **checked** against
+a type but keep **narrow literal inference** on its properties:
+
+```typescript
+const WKT_IMPORT = {
+  "google.protobuf.Timestamp": "google/protobuf/timestamp.proto",
+  // …
+} satisfies Partial<Record<WellKnownTypeName, string>>;
+```
+
+Compared to alternatives:
+
+- `: Record<string, string>` on the binding **widens** every property to
+  `string` — you lose typo-checking on values (keys are already checked on
+  assignment).
+- `as Record<string, string>` **asserts** past the checker (forbidden here:
+  `noUnsafeTypeAssertion`).
+- `as const` alone preserves literals but does not verify values against
+  `ScalarName`, `WellKnownTypeName`, etc.
+
+Use `satisfies` for config objects and static maps keyed by a **union** type
+(`WKT_IMPORT`, …) where indexed access uses that same union. Fixed key lists
+can use a `readonly (keyof SomeMeta)[]` annotation instead (`ZODEM_META_KEYS`)
+when the list is consumed against runtime `string` keys. For maps indexed by arbitrary runtime `string`
+s (e.g. `INT_WIDEN`, `STRING_FORMAT_RULE`), use an explicit
+`Record<string, T>` annotation instead — the initializer is still checked,
+and the binding keeps a string index signature.
+
+Do not sprinkle `satisfies` where a plain annotation or inference is already
+clear — only where it adds a real check without noise.
 
 ## Arrow functions over `function` declarations
 
@@ -38,17 +92,19 @@ function needs is to **widen the function's own signature to match reality**
 (so every caller drops its cast), not to assert past the mismatch at each
 call site. This is exactly what
 [#10](https://github.com/asakaxgit/zodem/pull/10) did for `Codec.decode`
-(`Record<string, unknown>` → `unknown`, because the real input — a
-protobuf-es `Message` instance — has no index signature), and it's the
-pattern this repeats throughout:
+(`unknown` instead of an open record type, because a protobuf-es `Message`
+instance has no index signature), and widening `encode`/`asInit` to `object`
+instead of `Record<string, unknown>` so **interface** shapes need no casts —
+the same pattern throughout:
 
 - **`packages/core/src/walker.ts`**'s `defOf()`/`checkDefsOf()` replaced a
   `Record<string, any>` view of Zod's internals with a real discriminated
   union of Zod's own exported `z.core.$Zod*Def`/`$ZodCheck*Def` types, so
   `switch (def.type)` narrows natively everywhere downstream — no casts, no
   `any`.
-- **`packages/codec/src/codec.ts`**'s compiled steps take `unknown`, not
-  `Record<string, unknown>`, for the same reason `Codec.decode` does.
+- **`packages/codec/src/codec.ts`**'s `decode` inputs and compiled steps use
+  `unknown` where the runtime value may be a Message class; **outputs/encode
+  inputs** use `object`, not `Record<string, unknown>`.
 - **`packages/core/src/registry.ts`**'s `readFieldMeta()` reads Zod's
   `.meta()` registry (an open `{ [k: string]: unknown }` bag) by checking
   each of zodem's own keys, not by asserting the whole blob into
@@ -103,11 +159,10 @@ path), so calling `validateLock()` there would add a throw this file
 deliberately doesn't want. If that tradeoff ever changes, `validateLock()` is
 already there, importable, and does the full check described above.
 
-(There's also one pre-existing `as unknown as z.ZodType<CategoryShape>`-shaped
-situation you may run into if you write a self-referential `z.lazy()`
-fixture: break the cycle with an explicitly-typed indirection instead of
-casting — see `packages/codec/test/codec.test.ts`'s `categoryRef` pattern,
-which needs no cast at all.)
+(Self-referential `z.lazy()` fixtures still need an explicitly-typed
+indirection — see `packages/codec/test/codec.test.ts`'s `categoryRef`
+pattern — but `CategoryShape` itself is an `interface`; no cast is required
+to pass values through `codec.encode()`.)
 
 ## `noNonNullAssertion` is off, on purpose
 

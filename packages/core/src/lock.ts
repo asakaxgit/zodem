@@ -7,33 +7,33 @@ import {
   PinnedNumberMismatchError,
 } from "./errors.js";
 
-export type LockFieldEntry = {
+export interface LockFieldEntry {
   number: number;
   /** canonical type key, see `typeKey()` */
   type: string;
   label: IRLabel;
-};
+}
 
-export type LockMessageEntry = {
+export interface LockMessageEntry {
   nextField: number;
   fields: Record<string, LockFieldEntry>;
   reserved: IRReserved[];
   /** message existed in a prior generate but is absent from the current schema */
   removed?: boolean;
-};
+}
 
-export type LockEnumEntry = {
+export interface LockEnumEntry {
   nextValue: number;
   values: Record<string, number>;
   reserved: IRReserved[];
   removed?: boolean;
-};
+}
 
-export type LockFile = {
+export interface LockFile {
   version: 1;
   messages: Record<string, LockMessageEntry>;
   enums: Record<string, LockEnumEntry>;
-};
+}
 
 const RESERVED_RANGE_START = 19000;
 const RESERVED_RANGE_END = 19999;
@@ -109,6 +109,7 @@ export const typeKey = (type: IRType): string => {
   }
 };
 
+// Annotated `Record` (not `satisfies`) — this map is indexed by arbitrary wire-type strings.
 const INT_WIDEN: Record<string, string> = { int32: "int64", uint32: "uint64" };
 
 export const isWireCompatible = (from: string, to: string): { ok: boolean; warning?: string } => {
@@ -163,13 +164,13 @@ const assertNotReservedOrUsed = (
   }
 };
 
-export type SyncOptions = {
+export interface SyncOptions {
   allowBreaking: boolean;
-};
+}
 
-export type SyncResult = {
+export interface SyncResult {
   warnings: string[];
-};
+}
 
 /** Mutates `ir.fields[].number` and `ir.reserved` in place from `lock`. */
 export const syncMessage = (ir: IRMessage, lock: LockFile, opts: SyncOptions): SyncResult => {

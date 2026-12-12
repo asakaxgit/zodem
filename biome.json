@@ -26,12 +26,6 @@
         "noParameterAssign": "error",
         "useCollapsedElseIf": "error",
         "useConst": "error",
-        "useConsistentTypeDefinitions": {
-          "level": "error",
-          "options": {
-            "style": "type"
-          }
-        },
         "useDefaultSwitchClause": "error",
         "useExportType": "error",
         "useImportType": "error",
