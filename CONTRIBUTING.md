@@ -29,9 +29,12 @@ pnpm lint
 `@zodem/core`'s `package.json` resolves its types from `dist/`, so packages that
 depend on it (`proto`, `codec`, `cli`, `llm`) can't type-check against a
 workspace sibling that hasn't been built yet. Run `pnpm build` before
-`pnpm typecheck`, and re-run `pnpm install` once after a fresh clone's first
-build — pnpm links workspace `bin` entries (e.g. `zodem`) at install time, and
-on a clean checkout `dist/` doesn't exist yet for that first install to find.
+`pnpm typecheck`, and after a fresh clone's first `pnpm build` reinstall so the
+`zodem` bin links — pnpm links workspace `bin` entries at install time, and on
+a clean checkout `dist/` doesn't exist yet for that first install to find. On
+pnpm 11, a plain `pnpm install` may not recreate a bin that failed to link the
+first time; remove `examples/fullstack/shared/node_modules` first if
+`zodem generate` is not found (CI does this — see `.github/workflows/ci.yml`).
 This exact sequence is in `.github/workflows/ci.yml`; mirror it locally if
 something passes for you but fails in CI.
 
