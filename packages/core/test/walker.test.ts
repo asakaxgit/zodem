@@ -203,7 +203,7 @@ describe("walker: meta pin and name override", () => {
 describe("walker: unsupported constructs error with a helpful path", () => {
   it("rejects plain z.union()", () => {
     zodem.message("acme.a.v1.A", zodem.schema(z.object({ u: z.union([z.string(), z.number()]) })));
-    expect(() => walkRegistry()).toThrow(/discriminatedUnion/u);
+    expect(() => walkRegistry()).toThrow(/plain union|discriminatedUnion/u);
   });
 
   it("names the field path in the error", () => {
@@ -277,7 +277,7 @@ describe("walker: z.lazy() recursion", () => {
     // biome-ignore lint/suspicious/noExplicitAny: self-referential forward declaration needs an escape hatch from the type checker
     const Self: any = z.lazy(() => z.object({ next: Self.optional() }));
     zodem.message("acme.a.v1.A", zodem.schema(z.object({ self: Self })));
-    expect(() => walkRegistry()).toThrow(/self-referential z\.lazy\(\).*zodem\.message/su);
+    expect(() => walkRegistry()).toThrow(/self-referential lazy\(\).*zodem\.message/su);
   });
 });
 

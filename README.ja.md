@@ -117,7 +117,7 @@ flowchart LR
     C --> Codec["encode() / decode()<br/>at runtime"]
 ```
 
-Zodの内部実装に触れるのはwalkerだけです（Zod 4が公認するlibrary-author向けAPIである`_zod.def`を読み取ります）。それより下流の処理 — ロックファイルの同期、`.proto` エミッタ、コーデック — はすべて同じ素のIRの上で動作します。
+walkerのベンダーアダプター（Zod、Valibot、ArkType）だけが各ライブラリの内部実装に触れます。Zodは引き続きZod 4の公認library-author APIである`_zod.def`を読み取ります。それより下流 — ロックファイルの同期、`.proto`エミッタ、コーデック — は同じIRの上で動きます。未対応ベンダーはPhase 4のStandard JSON Schemaフォールバック（[#21](https://github.com/asakaxgit/zodem/issues/21)）を指す明確なエラーになります。
 
 ## 安定したワイヤー番号を保証する
 

@@ -50,7 +50,7 @@ const normalizeZodShapeField = (field: unknown): z.core.$ZodType => {
 
 const normalizeZodVendorForZod = (vendor: StandardSchemaV1): z.core.$ZodType => {
   if (!isZodVendorSchema(vendor)) {
-    throw new ZodemError("zodem.schema(z.object({...})) requires a Zod vendor until multi-vendor normalization lands");
+    throw new ZodemError("zodem.schema(z.object({...})) object fields must be Zod or zodem.schema() wrappers");
   }
   if (!(vendor instanceof z.ZodObject)) {
     return vendor;

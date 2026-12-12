@@ -127,8 +127,7 @@ For a value whose kind is a compile-time-only distinction (e.g. telling
 `z.discriminatedUnion()` apart from a plain `z.union()`, both `type:
 "union"`), write a named type predicate instead of an inline
 `typeof`/`instanceof` check — see `isPeelable()`
-(`packages/llm/src/meta.ts:23`) and `isDiscriminatedUnionDef()`
-(`packages/core/src/walker.ts:836`) for the shape: a function ending in
+(`packages/llm/src/structure.ts`) for the shape: a function ending in
 `: x is T`, with a comment explaining what distinguishes `T` from its
 siblings.
 
@@ -148,8 +147,9 @@ look hard for a boundary fix first (most casts turn out to be one):
 
 | Site | Validated before the cast | Why the cast itself is still needed |
 |---|---|---|
-| `packages/core/src/walker.ts:100` (`defOf`) | `def.type` is checked to be a `string` (throws a clear `ZodemError` naming the actual value otherwise). | The remaining crossing into Zod's `_zod.def`, the sanctioned library-author API (zod.dev/library-authors) — narrowing which *specific* def shape it is isn't on the public `z.ZodType` surface. |
-| `packages/core/src/walker.ts:144` (`checkDefsOf`) | Same check, `cdef.check` is a `string`. | Same boundary, check side. |
+| `packages/core/src/adapters/zod/boundary.ts` (`zodDefOf`) | `def.type` is checked to be a `string` (throws if not). | The remaining crossing into Zod's `_zod.def`, the sanctioned library-author API (zod.dev/library-authors) — narrowing which *specific* def shape it is isn't on the public `z.ZodType` surface. |
+| `packages/core/src/adapters/zod/boundary.ts` (`zodCheckDefsOf`) | Same check, `cdef.check` is a `string`. | Same boundary, check side. |
+| `packages/core/src/adapters/zod/boundary.ts` (`zodViewFromIdentity`) / `adapters/valibot/boundary.ts` (`valibotSchemaView`, `valibotViewFromIdentity`) / `adapters/arktype/boundary.ts` (`arktypeSchemaView`, `materializeArktypeJson`, `arktypeViewFromIdentity`) | Runtime vendor checks (`~standard.vendor`, schema shape) before crossing. | Vendor internals are not modeled on `StandardSchemaV1`; adapters re-materialize ArkType/Valibot structures at the boundary only. |
 | `packages/codec/src/protobuf.ts:27` (`asInit`) | Every key in `value` is checked against the schema's real field and oneof-group names (`schema.field`, `schema.oneofs`), catching a naming-derivation mismatch between the codec and protobuf-es before it would otherwise be silently dropped by `create()`. | Each field's *value* still can't be checked without re-deriving protobuf-es's own per-field-type validation — `create()` does that part. |
 | `packages/core/test/walker.test.ts:231` | Not applicable — the test's whole point is to construct deliberately invalid input. | Bypasses `z.record()`'s own compile-time key-type constraint on purpose, to prove the *walker* also rejects the same input at runtime. |
 | `examples/fullstack/shared/src/codecs.ts:14` | Deliberately **not** validated — see below. | A JSON import's inferred type is already a structural guess, not a checked one. |

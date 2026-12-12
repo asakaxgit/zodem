@@ -127,7 +127,8 @@ flowchart LR
     C --> Codec["encode() / decode()<br/>at runtime"]
 ```
 
-Only the walker touches Zod internals (it reads Zod 4's sanctioned `_zod.def` library-author
+The walker's vendor adapters (Zod, Valibot, ArkType) own the unsafe crossings into each library's
+internals; Zod still goes through Zod 4's sanctioned `_zod.def` library-author
 surface); everything downstream — the lockfile sync, the `.proto` emitter, the codec — works
 on the same plain IR.
 

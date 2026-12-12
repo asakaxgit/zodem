@@ -1,5 +1,4 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import type { z } from "zod";
 import type {
   IREnum,
   IREnumValue,
@@ -24,151 +23,27 @@ import {
   type ZodemServiceDef,
 } from "./registry.js";
 import { camelToSnake, pascalCase, upperSnake } from "./naming.js";
+import { introspectorFor } from "./adapters/dispatch.js";
+import { zodIntrospector } from "./adapters/zod/introspector.js";
+import type { DefStringFormat, SchemaIntrospector, WalkKind } from "./adapters/types.js";
 import { isZodemSchema, schemaIdentity } from "./schema.js";
-import { requireZodSchema } from "./zod-schema.js";
 
-// ---------------------------------------------------------------------------
-// The Zod-internals boundary.
-//
-// Zod 4 exposes `_zod.def` as the sanctioned library-author API
-// (zod.dev/library-authors), declared publicly as just the base
-// `$ZodTypeDef` — `{ type, error?, checks? }`. The per-kind payload
-// (`shape`, `element`, `innerType`, `entries`, …) lives on the `$Zod*Def`
-// subtypes Zod also exports under `z.core`, each of which redeclares `type`
-// as a literal. Unioning the ones this walker actually reads gives a
-// genuine discriminated union — `switch (def.type)` narrows to the exact
-// def and its payload below, with no cast anywhere downstream.
-//
-// The step from the declared base type to that union is the one thing the
-// type system can't prove on its own, so it happens exactly twice in this
-// file — `defOf` and `checkDefsOf` — and nowhere else.
-// ---------------------------------------------------------------------------
+const vendorSchema = (field: StandardSchemaV1): StandardSchemaV1 => (isZodemSchema(field) ? field.vendor : field);
 
-type AnySchema = z.core.$ZodType;
-
-/** Unwrap a field value that may be a bare Zod schema or a {@link ZodemSchema} wrapper. */
-const asZodField = (field: StandardSchemaV1, path: string): AnySchema => {
-  const vendor = isZodemSchema(field) ? field.vendor : field;
-  return requireZodSchema(vendor, path);
-};
-
-/**
- * Every def kind this walker reads a payload off. The "-FormatDef" members
- * (e.g. `$ZodStringFormatDef`, produced by `z.email()`) share their base's
- * `type` literal ("string") but additionally carry `format`/`check` —
- * that's the same dual shape `findFormatCheck` below has always handled:
- * format info arrives either directly on the schema's own def, or as a
- * separate check pushed onto `def.checks` by chaining (`z.string().email()`).
- */
-type TypedDef =
-  | z.core.$ZodStringDef
-  | z.core.$ZodStringFormatDef
-  | z.core.$ZodNumberDef
-  | z.core.$ZodNumberFormatDef
-  | z.core.$ZodBigIntDef
-  | z.core.$ZodBigIntFormatDef
-  | z.core.$ZodArrayDef
-  | z.core.$ZodObjectDef
-  | z.core.$ZodRecordDef
-  | z.core.$ZodEnumDef
-  | z.core.$ZodLiteralDef<z.core.util.Literal>
-  | z.core.$ZodUnionDef
-  | z.core.$ZodDiscriminatedUnionDef
-  | z.core.$ZodOptionalDef
-  | z.core.$ZodNullableDef
-  | z.core.$ZodNonOptionalDef
-  | z.core.$ZodDefaultDef
-  | z.core.$ZodPrefaultDef
-  | z.core.$ZodCatchDef
-  | z.core.$ZodReadonlyDef
-  | z.core.$ZodPipeDef
-  | z.core.$ZodLazyDef;
-
-/**
- * Every remaining Zod `type` literal (boolean, date, unknown/any, custom,
- * tuple, …). The walker reads nothing off these but `type` itself — some
- * map straight to a proto type, the rest are rejected with
- * UnsupportedTypeError — so there's no payload to model here, and modelling
- * only `type` is what keeps every one of those `case`s reachable while
- * still making e.g. `def.shape` a compile error on this branch.
- */
-type OpaqueDef = z.core.$ZodTypeDef & { type: Exclude<z.core.$ZodTypeDef["type"], TypedDef["type"]> };
-
-type ZodemDef = TypedDef | OpaqueDef;
-
-const defOf = (schema: AnySchema): ZodemDef => {
-  const def = schema._zod?.def;
-  // Every real Zod schema instance has this shape by construction — this
-  // only ever fires if a future Zod version moves `_zod.def.type`, or a
-  // non-schema value reaches here by a bug elsewhere in this package. Either
-  // way, failing here with a clear message beats a confusing crash three
-  // functions later, deep inside `resolveConcreteTypeInner`'s switch.
-  if (typeof def?.type !== "string") {
-    const id = getIdentityMeta(schemaIdentity(schema));
-    if (id?.kind === "bytes") {
-      throw new UnsupportedTypeError(
-        "map key",
-        'map keys must be string or an integral/bool scalar, got "bytes" — proto3 map keys can\'t be float, double, bytes, message, or enum',
-      );
-    }
-    throw new ZodemError(`internal error: expected a Zod schema def with a string "type", got ${JSON.stringify(def)} — check the installed zod version`);
-  }
-  // biome-ignore lint/nursery/noUnsafeTypeAssertion: the one sanctioned crossing into Zod internals (zod.dev/library-authors). A downcast from the declared base `$ZodTypeDef` — already checked to have the shape it should — to the per-kind subtype Zod actually constructed; everything downstream is fully typed.
-  return def as ZodemDef;
-};
-
-/** Every check-def kind this walker reads a payload off (`def.checks[i]`). */
-type TypedCheckDef =
-  | z.core.$ZodCheckLessThanDef
-  | z.core.$ZodCheckGreaterThanDef
-  | z.core.$ZodCheckMinLengthDef
-  | z.core.$ZodCheckMaxLengthDef
-  | z.core.$ZodCheckLengthEqualsDef
-  | z.core.$ZodCheckNumberFormatDef
-  | z.core.$ZodCheckBigIntFormatDef
-  | z.core.$ZodCheckStringFormatDef
-  | z.core.$ZodCheckRegexDef
-  | z.core.$ZodCheckStartsWithDef
-  | z.core.$ZodCheckEndsWithDef
-  | z.core.$ZodCheckIncludesDef
-  | z.core.$ZodCheckLowerCaseDef
-  | z.core.$ZodCheckUpperCaseDef;
-
-/**
- * A check kind this walker doesn't model (e.g. "mime_type", "overwrite")
- * still lands here at runtime — the header comment above `STRING_FORMAT_RULE`
- * is the actual contract: anything not matched by a `case`/`if` below is
- * silently skipped, never guessed, so an imprecise type for that case costs
- * nothing.
- */
-type ZodemCheckDef = TypedCheckDef;
-
-/** The checks attached to a def, already unwrapped to their own defs. */
-const checkDefsOf = (def: ZodemDef): ZodemCheckDef[] => {
-  // Every concrete `$ZodCheck<T>[]` a def declares (`$ZodCheck<string>[]`,
-  // `$ZodCheck<boolean>[]`, …) is assignable to `$ZodCheck<never>[]` — `in T`
-  // is contravariant, and `never` is assignable to any `T` — so this one
-  // annotation is enough to unify every def's `checks` into a single
-  // concrete array type before mapping over it.
-  const checks: readonly z.core.$ZodCheck<never>[] = def.checks ?? [];
-  return checks.map((c) => {
-    const cdef = c._zod?.def;
-    // Same reasoning as defOf's check above, check side.
-    if (typeof cdef?.check !== "string") {
-      throw new ZodemError(`internal error: expected a Zod check def with a string "check", got ${JSON.stringify(cdef)} — check the installed zod version`);
-    }
-    // biome-ignore lint/nursery/noUnsafeTypeAssertion: same Zod-internals boundary as defOf — `$ZodCheckDef` — already checked to have the shape it should — downcast to the per-check subtype Zod constructed.
-    return cdef as ZodemCheckDef;
-  });
+const fieldIntrospection = (field: StandardSchemaV1) => {
+  const vendor = vendorSchema(field);
+  const intro = introspectorFor(vendor);
+  const identity = intro.identity(vendor);
+  return { vendor, intro, identity };
 };
 
 export class WalkerContext {
   imports = new Set<string>();
-  visiting = new Set<AnySchema>();
-  messageCache = new Map<AnySchema, string>();
-  enumCache = new Map<AnySchema, IREnum>();
-  /** lazy wrappers currently being unwrapped, keyed by the z.lazy() schema itself (stable identity) */
-  visitingLazy = new Set<AnySchema>();
+  visiting = new Set<object>();
+  messageCache = new Map<object, string>();
+  enumCache = new Map<object, IREnum>();
+  /** lazy wrappers currently being unwrapped, keyed by the lazy schema itself (stable identity) */
+  visitingLazy = new Set<object>();
 
   addImport(path: string): void {
     this.imports.add(path);
@@ -185,12 +60,13 @@ export const walkRegistry = (): WalkResult => {
   const ctx = new WalkerContext();
   const messages: IRMessage[] = [];
   for (const { fullName, schema } of getRegisteredMessages()) {
-    const zodSchema = requireZodSchema(schema.vendor, fullName);
-    const def = defOf(zodSchema);
-    if (def.type !== "object") {
-      throw new ZodemError(`"${fullName}" was registered with zodem.message() but is not a z.object()`);
+    const intro = introspectorFor(schema.vendor);
+    const identity = intro.identity(schema.vendor);
+    const kind = intro.kind(identity);
+    if (kind !== "object") {
+      throw new ZodemError(`"${fullName}" was registered with zodem.message() but is not an object schema`);
     }
-    messages.push(walkObjectIntoMessage(fullName, def.shape, ctx, fullName));
+    messages.push(walkObjectIntoMessage(fullName, intro.objectShape(identity), ctx, fullName));
   }
   const services = getRegisteredServices().map((svc) => walkService(svc));
   return { messages, services, imports: ctx.imports };
@@ -201,33 +77,32 @@ export const walkRegistry = (): WalkResult => {
 // ---------------------------------------------------------------------------
 
 interface UnwrapResult {
-  schema: AnySchema;
-  def: ZodemDef;
+  schema: StandardSchemaV1;
+  intro: SchemaIntrospector;
+  identity: object;
+  kind: WalkKind;
   optional: boolean;
   nullable: boolean;
   meta: ZodemFieldMeta;
   warnings: string[];
   /**
-   * z.lazy() schemas consumed to reach this result, still marked "in
-   * progress" in `ctx.visitingLazy`. The caller that eventually resolves a
-   * concrete type from this result (`resolveConcreteType`) is responsible
-   * for clearing them — not `unwrap()` itself, since for an anonymous
-   * (unregistered) recursive schema the real re-entrance happens later,
-   * inside the nested object-shape walk, not during unwrap.
+   * lazy schemas consumed to reach this result, still marked "in progress" in
+   * `ctx.visitingLazy`. The caller that resolves a concrete type clears them.
    */
-  lazyChain: AnySchema[];
+  lazyChain: object[];
 }
 
 const unwrap = (schema: StandardSchemaV1, ctx: WalkerContext, path = "<field>"): UnwrapResult => {
-  const identity = schemaIdentity(schema);
-  const ownMeta = readFieldMeta(identity);
-  const regMeta = getIdentityMeta(identity);
+  const metaIdentity = schemaIdentity(schema);
+  const ownMeta = readFieldMeta(metaIdentity);
+  const regMeta = getIdentityMeta(metaIdentity);
   if (regMeta?.kind === "bytes") {
-    const vendor = isZodemSchema(schema) ? schema.vendor : schema;
+    const vendor = vendorSchema(schema);
     return {
-      // biome-ignore lint/nursery/noUnsafeTypeAssertion: zodem.bytes() vendor is not a Zod schema — resolveConcreteType uses identity meta, not `def`.
-      schema: vendor as AnySchema,
-      def: { type: "never" } satisfies OpaqueDef,
+      schema: vendor,
+      intro: zodIntrospector, // unused — bytes resolution uses identity meta only
+      identity: metaIdentity,
+      kind: "never",
       optional: false,
       nullable: false,
       meta: ownMeta,
@@ -236,12 +111,14 @@ const unwrap = (schema: StandardSchemaV1, ctx: WalkerContext, path = "<field>"):
     };
   }
 
-  const zodSchema = asZodField(schema, path);
-  const def = defOf(zodSchema);
+  const { vendor, intro, identity } = fieldIntrospection(schema);
+  const kind = intro.kind(identity);
 
   const wrap = (inner: UnwrapResult, patch: Partial<Omit<UnwrapResult, "meta">> = {}): UnwrapResult => ({
     schema: patch.schema ?? inner.schema,
-    def: patch.def ?? inner.def,
+    intro: patch.intro ?? inner.intro,
+    identity: patch.identity ?? inner.identity,
+    kind: patch.kind ?? inner.kind,
     optional: patch.optional ?? inner.optional,
     nullable: patch.nullable ?? inner.nullable,
     meta: { ...inner.meta, ...ownMeta },
@@ -249,21 +126,27 @@ const unwrap = (schema: StandardSchemaV1, ctx: WalkerContext, path = "<field>"):
     lazyChain: patch.lazyChain ?? inner.lazyChain,
   });
 
-  switch (def.type) {
+  const innerSchema = intro.inner(identity);
+  switch (kind) {
     case "optional":
-      return wrap(unwrap(def.innerType, ctx), { optional: true });
+      return innerSchema ? wrap(unwrap(innerSchema, ctx, path), { optional: true }) : wrap(unwrap(vendor, ctx, path), { optional: true });
     case "nullable":
-      return wrap(unwrap(def.innerType, ctx), { nullable: true });
+      return innerSchema ? wrap(unwrap(innerSchema, ctx, path), { nullable: true }) : wrap(unwrap(vendor, ctx, path), { nullable: true });
+    case "nullish":
+      return innerSchema
+        ? wrap(unwrap(innerSchema, ctx, path), { optional: true, nullable: true })
+        : wrap(unwrap(vendor, ctx, path), { optional: true, nullable: true });
     case "nonoptional":
-      return wrap(unwrap(def.innerType, ctx), { optional: false });
+      return innerSchema ? wrap(unwrap(innerSchema, ctx, path), { optional: false }) : wrap(unwrap(vendor, ctx, path), { optional: false });
     case "readonly":
     case "default":
     case "prefault":
     case "catch":
-      return wrap(unwrap(def.innerType, ctx));
+      return innerSchema ? wrap(unwrap(innerSchema, ctx, path)) : wrap(unwrap(vendor, ctx, path));
     case "pipe": {
-      const inner = unwrap(def.in, ctx);
-      const isPlainTransform = defOf(def.out).type === "transform";
+      const pipeIn = intro.pipeIn(identity);
+      const inner = unwrap(pipeIn ?? vendor, ctx, path);
+      const isPlainTransform = intro.isPipeOutTransform(identity);
       return wrap(inner, {
         warnings: isPlainTransform
           ? []
@@ -271,18 +154,19 @@ const unwrap = (schema: StandardSchemaV1, ctx: WalkerContext, path = "<field>"):
       });
     }
     case "lazy": {
-      if (ctx.visitingLazy.has(zodSchema)) {
+      if (ctx.visitingLazy.has(identity)) {
         throw new UnsupportedTypeError(
           "<lazy>",
-          "self-referential z.lazy() without a registered zodem.message() has no stable identity to reference; wrap the recursive type in zodem.message() so z.lazy(() => TheMessage) can point at it by name",
+          "self-referential lazy() without a registered zodem.message() has no stable identity to reference; wrap the recursive type in zodem.message() so lazy(() => TheMessage) can point at it by name",
         );
       }
-      ctx.visitingLazy.add(zodSchema);
-      const inner = unwrap(def.getter(), ctx);
-      return wrap(inner, { lazyChain: [...inner.lazyChain, zodSchema] });
+      ctx.visitingLazy.add(identity);
+      const getter = intro.lazyGetter(identity);
+      const inner = unwrap(getter(), ctx, path);
+      return wrap(inner, { lazyChain: [...inner.lazyChain, identity] });
     }
     default:
-      return { schema: zodSchema, def, optional: false, nullable: false, meta: ownMeta, warnings: [], lazyChain: [] };
+      return { schema: vendor, intro, identity, kind, optional: false, nullable: false, meta: ownMeta, warnings: [], lazyChain: [] };
   }
 };
 
@@ -306,22 +190,15 @@ const BIGINT_FORMAT_TO_SCALAR: Record<string, ScalarName> = {
 const INT32_MIN = -2147483648;
 const INT32_MAX = 2147483647;
 
-const findFormatCheck = (def: ZodemDef, checkKind: string): string | undefined => {
-  for (const cdef of checkDefsOf(def)) {
-    if ("format" in cdef && cdef.check === checkKind && typeof cdef.format === "string") return cdef.format;
-  }
-  return undefined;
-};
-
-const scanNumericBounds = (def: ZodemDef): { min?: number; max?: number } => {
+const scanNumericBoundsFromChecks = (intro: SchemaIntrospector, identity: object): { min?: number; max?: number } => {
   let min: number | undefined;
   let max: number | undefined;
-  for (const cdef of checkDefsOf(def)) {
-    if (cdef.check === "greater_than") {
+  for (const cdef of intro.checks(identity)) {
+    if (cdef.kind === "greater_than" && cdef.value !== undefined) {
       const v = Number(cdef.value) + (cdef.inclusive ? 0 : 1);
       min = min === undefined ? v : Math.max(min, v);
     }
-    if (cdef.check === "less_than") {
+    if (cdef.kind === "less_than" && cdef.value !== undefined) {
       const v = Number(cdef.value) - (cdef.inclusive ? 0 : 1);
       max = max === undefined ? v : Math.min(max, v);
     }
@@ -330,16 +207,19 @@ const scanNumericBounds = (def: ZodemDef): { min?: number; max?: number } => {
 };
 
 const resolveNumberScalar = (
-  def: z.core.$ZodNumberDef | z.core.$ZodNumberFormatDef,
+  intro: SchemaIntrospector,
+  identity: object,
   meta: ZodemFieldMeta,
   path: string,
   warnings: string[],
 ): ScalarName => {
   if (meta.proto) return meta.proto;
-  const format = "format" in def ? def.format : findFormatCheck(def, "number_format");
+  const format =
+    intro.defNumberFormat(identity) ??
+    intro.checks(identity).find((c) => c.kind === "number_format")?.format;
   const scalar = format && NUMBER_FORMAT_TO_SCALAR[format] ? NUMBER_FORMAT_TO_SCALAR[format] : "double";
   if (scalar === "int32") {
-    const { min, max } = scanNumericBounds(def);
+    const { min, max } = scanNumericBoundsFromChecks(intro, identity);
     if (min === undefined && max === undefined) {
       warnings.push(`${path}: int32 has no .min()/.max() proving it fits 32 bits; add bounds or .meta({ proto: "int64" })`);
     } else if ((min !== undefined && min < INT32_MIN) || (max !== undefined && max > INT32_MAX)) {
@@ -349,9 +229,11 @@ const resolveNumberScalar = (
   return scalar;
 };
 
-const resolveBigintScalar = (def: z.core.$ZodBigIntDef | z.core.$ZodBigIntFormatDef, meta: ZodemFieldMeta): ScalarName => {
+const resolveBigintScalar = (intro: SchemaIntrospector, identity: object, meta: ZodemFieldMeta): ScalarName => {
   if (meta.proto) return meta.proto;
-  const format = "format" in def ? def.format : findFormatCheck(def, "bigint_format");
+  const format =
+    intro.defBigintFormat(identity) ??
+    intro.checks(identity).find((c) => c.kind === "bigint_format")?.format;
   return format && BIGINT_FORMAT_TO_SCALAR[format] ? BIGINT_FORMAT_TO_SCALAR[format] : "int64";
 };
 
@@ -390,15 +272,7 @@ const STRING_FORMAT_RULE: Record<string, string> = {
  * every real caller structurally satisfies this regardless, so passing one
  * in needs no cast.
  */
-interface StringFormatLike {
-  format: string;
-  pattern?: RegExp;
-  prefix?: string;
-  suffix?: string;
-  includes?: string;
-}
-
-const applyStringFormat = (rules: Record<string, IRRuleValue>, cdef: StringFormatLike): void => {
+const applyStringFormat = (rules: Record<string, IRRuleValue>, cdef: DefStringFormat): void => {
   const format = cdef.format;
   if (format === "regex" && cdef.pattern instanceof RegExp) {
     // .source drops the slashes/flags; protovalidate's `pattern` (RE2, no flags support) can only take the bare pattern text.
@@ -421,25 +295,34 @@ const applyStringFormat = (rules: Record<string, IRRuleValue>, cdef: StringForma
   if (rule) rules[rule] = true;
 };
 
-const collectStringRules = (def: ZodemDef): Record<string, IRRuleValue> => {
+const collectStringRules = (intro: SchemaIntrospector, identity: object): Record<string, IRRuleValue> => {
   const rules: Record<string, IRRuleValue> = {};
-  if ("format" in def && def.check === "string_format") applyStringFormat(rules, def);
-  for (const cdef of checkDefsOf(def)) {
-    switch (cdef.check) {
+  const onDef = intro.defStringFormat(identity);
+  if (onDef) applyStringFormat(rules, onDef);
+  for (const cdef of intro.checks(identity)) {
+    switch (cdef.kind) {
       case "min_length":
-        rules.min_len = cdef.minimum;
+        if (cdef.minimum !== undefined) rules.min_len = cdef.minimum;
         break;
       case "max_length":
-        rules.max_len = cdef.maximum;
+        if (cdef.maximum !== undefined) rules.max_len = cdef.maximum;
         break;
       case "length_equals":
-        rules.len = cdef.length;
+        if (cdef.length !== undefined) rules.len = cdef.length;
         break;
       case "string_format":
-        applyStringFormat(rules, cdef);
+        if (cdef.format) {
+          applyStringFormat(rules, {
+            format: cdef.format,
+            pattern: cdef.pattern,
+            prefix: cdef.prefix,
+            suffix: cdef.suffix,
+            includes: cdef.includes,
+          });
+        }
         break;
       default:
-        break; // anything else is silently skipped, never guessed — see the header comment above
+        break;
     }
   }
   return rules;
@@ -451,23 +334,17 @@ interface NumericBound {
 }
 
 /** Tightest greater_than/less_than pair, preserving inclusive/exclusive (unlike scanNumericBounds above, which collapses to inclusive for the int32-range check). */
-const collectNumericBounds = (def: ZodemDef): { min?: NumericBound; max?: NumericBound } => {
+const collectNumericBounds = (intro: SchemaIntrospector, identity: object): { min?: NumericBound; max?: NumericBound } => {
   let min: NumericBound | undefined;
   let max: NumericBound | undefined;
-  // `cdef.value` is typed `util.Numeric` (number | bigint | Date) since a
-  // greater_than/less_than check isn't tied to a particular schema kind at
-  // the type level — a Date value only occurs for a `z.date()` check, which
-  // never reaches this function in practice (collectNumericBounds is only
-  // called for a numeric/bigint field's own checks). Narrowed out here
-  // rather than asserted away, so that invariant stays checked, not assumed.
-  for (const cdef of checkDefsOf(def)) {
-    if (cdef.check === "greater_than" && typeof cdef.value !== "object") {
-      const candidate: NumericBound = { value: cdef.value, inclusive: cdef.inclusive };
+  for (const cdef of intro.checks(identity)) {
+    if (cdef.kind === "greater_than" && cdef.value !== undefined && typeof cdef.value !== "object") {
+      const candidate: NumericBound = { value: cdef.value, inclusive: cdef.inclusive ?? true };
       if (!min || Number(candidate.value) > Number(min.value) || (Number(candidate.value) === Number(min.value) && !candidate.inclusive)) {
         min = candidate;
       }
-    } else if (cdef.check === "less_than" && typeof cdef.value !== "object") {
-      const candidate: NumericBound = { value: cdef.value, inclusive: cdef.inclusive };
+    } else if (cdef.kind === "less_than" && cdef.value !== undefined && typeof cdef.value !== "object") {
+      const candidate: NumericBound = { value: cdef.value, inclusive: cdef.inclusive ?? true };
       if (!max || Number(candidate.value) < Number(max.value) || (Number(candidate.value) === Number(max.value) && !candidate.inclusive)) {
         max = candidate;
       }
@@ -476,9 +353,9 @@ const collectNumericBounds = (def: ZodemDef): { min?: NumericBound; max?: Numeri
   return { min, max };
 };
 
-const collectNumericRules = (def: ZodemDef): Record<string, IRRuleValue> => {
+const collectNumericRules = (intro: SchemaIntrospector, identity: object): Record<string, IRRuleValue> => {
   const rules: Record<string, IRRuleValue> = {};
-  const { min, max } = collectNumericBounds(def);
+  const { min, max } = collectNumericBounds(intro, identity);
   if (min) rules[min.inclusive ? "gte" : "gt"] = min.value;
   if (max) rules[max.inclusive ? "lte" : "lt"] = max.value;
   return rules;
@@ -499,28 +376,24 @@ const NUMERIC_RULE_GROUPS = new Set<ScalarName>([
   "sfixed64",
 ]);
 
-const collectRules = (def: ZodemDef, group: ScalarName): IRRuleSet | undefined => {
+const collectRules = (intro: SchemaIntrospector, identity: object, group: ScalarName): IRRuleSet | undefined => {
   let rules: Record<string, IRRuleValue>;
   if (group === "string") {
-    rules = collectStringRules(def);
+    rules = collectStringRules(intro, identity);
   } else if (NUMERIC_RULE_GROUPS.has(group)) {
-    rules = collectNumericRules(def);
+    rules = collectNumericRules(intro, identity);
   } else {
     return undefined;
   }
   return Object.keys(rules).length > 0 ? { group, rules } : undefined;
 };
 
-// z.array().min()/.max()/.length() reuse the same "min_length"/"max_length"/
-// "length_equals" check kinds z.string() uses (arrays are measured by
-// `.length`, same as strings — "min_size"/"max_size" are for Set/Map-like
-// values measured by `.size`, which z.array() never produces).
-const collectArraySizeRules = (def: z.core.$ZodArrayDef): Record<string, IRRuleValue> => {
+const collectArraySizeRules = (intro: SchemaIntrospector, identity: object): Record<string, IRRuleValue> => {
   const rules: Record<string, IRRuleValue> = {};
-  for (const cdef of checkDefsOf(def)) {
-    if (cdef.check === "min_length") rules.min_items = cdef.minimum;
-    else if (cdef.check === "max_length") rules.max_items = cdef.maximum;
-    else if (cdef.check === "length_equals") {
+  for (const cdef of intro.checks(identity)) {
+    if (cdef.kind === "min_length" && cdef.minimum !== undefined) rules.min_items = cdef.minimum;
+    else if (cdef.kind === "max_length" && cdef.maximum !== undefined) rules.max_items = cdef.maximum;
+    else if (cdef.kind === "length_equals" && cdef.length !== undefined) {
       rules.min_items = cdef.length;
       rules.max_items = cdef.length;
     }
@@ -684,7 +557,7 @@ const resolveConcreteTypeInner = (
   namePreference: string,
   allowNullableWrapper: boolean,
 ): Finalized => {
-  const { schema, def, optional, nullable, meta } = unwrapped;
+  const { schema, intro, identity, kind, optional, nullable, meta } = unwrapped;
   const warnings = [...unwrapped.warnings];
 
   const regMeta = getIdentityMeta(schemaIdentity(schema));
@@ -698,7 +571,7 @@ const resolveConcreteTypeInner = (
     );
   }
 
-  switch (def.type) {
+  switch (kind) {
     case "array": {
       if (nullable) {
         throw new UnsupportedTypeError(
@@ -706,7 +579,7 @@ const resolveConcreteTypeInner = (
           "`.nullable()` on a repeated field has no proto3 equivalent; remove it (repeated already allows zero elements)",
         );
       }
-      const elementUnwrapped = unwrap(def.element, ctx);
+      const elementUnwrapped = unwrap(intro.arrayElement(identity), ctx, `${path}[]`);
       if (elementUnwrapped.optional || elementUnwrapped.nullable) {
         throw new UnsupportedTypeError(
           `${path}[]`,
@@ -715,14 +588,14 @@ const resolveConcreteTypeInner = (
       }
       const element = resolveConcreteType(elementUnwrapped, currentMessage, ctx, `${path}[]`, namePreference, false);
       const elementType = wrapCollectionIfNeeded(element, currentMessage, namePreference);
-      const sizeRules = meta.validate === false ? {} : collectArraySizeRules(def);
+      const sizeRules = meta.validate === false ? {} : collectArraySizeRules(intro, identity);
       const items = meta.validate === false ? undefined : element.rules;
       const rules: IRRuleSet | undefined =
         Object.keys(sizeRules).length > 0 || items ? { group: "repeated", rules: sizeRules, items } : undefined;
       return { type: elementType, label: "repeated", nullable: false, warnings: [...warnings, ...element.warnings], rules };
     }
     case "record": {
-      const keyUnwrapped = unwrap(def.keyType, ctx);
+      const keyUnwrapped = unwrap(intro.recordKey(identity), ctx, `${path}{key}`);
       if (keyUnwrapped.optional || keyUnwrapped.nullable) {
         throw new UnsupportedTypeError(`${path}{key}`, "map keys cannot be optional/nullable");
       }
@@ -735,7 +608,7 @@ const resolveConcreteTypeInner = (
         );
       }
 
-      const valueUnwrapped = unwrap(def.valueType, ctx);
+      const valueUnwrapped = unwrap(intro.recordValue(identity), ctx, `${path}{value}`);
       if (valueUnwrapped.optional || valueUnwrapped.nullable) {
         throw new UnsupportedTypeError(`${path}{value}`, "map values cannot be optional/nullable in proto3");
       }
@@ -756,40 +629,40 @@ const resolveConcreteTypeInner = (
     }
     case "object": {
       const nestedFullName = `${currentMessage.fullName}.${namePreference}`;
-      if (ctx.visiting.has(schema)) {
-        throw new UnsupportedTypeError(path, "circular object reference without z.lazy() is not supported");
+      if (ctx.visiting.has(identity)) {
+        throw new UnsupportedTypeError(path, "circular object reference without lazy() is not supported");
       }
-      let fullName = ctx.messageCache.get(schema);
+      let fullName = ctx.messageCache.get(identity);
       if (!fullName) {
         fullName = nestedFullName;
-        ctx.messageCache.set(schema, fullName);
-        ctx.visiting.add(schema);
-        const nestedMsg = walkObjectIntoMessage(fullName, def.shape, ctx, path);
-        ctx.visiting.delete(schema);
+        ctx.messageCache.set(identity, fullName);
+        ctx.visiting.add(identity);
+        const nestedMsg = walkObjectIntoMessage(fullName, intro.objectShape(identity), ctx, path);
+        ctx.visiting.delete(identity);
         currentMessage.nested.messages.push(nestedMsg);
       }
       return finalize({ kind: "message", fullName }, { optional, nullable, allowNullableWrapper, path, warnings, ctx });
     }
     case "enum": {
-      const cached = ctx.enumCache.get(schema);
+      const cached = ctx.enumCache.get(identity);
       if (cached) {
         return finalize({ kind: "enum", fullName: cached.fullName }, { optional, nullable, allowNullableWrapper, path, warnings, ctx });
       }
       const fullName = `${currentMessage.fullName}.${namePreference}`;
       const upperName = upperSnake(namePreference);
       const values: IREnumValue[] = [];
-      for (const [entryKey, entryVal] of Object.entries(def.entries)) {
-        if (/^\d+$/u.test(entryKey)) continue; // reverse-mapped numeric enum key
+      for (const [entryKey, entryVal] of Object.entries(intro.enumEntries(identity))) {
+        if (/^\d+$/u.test(entryKey)) continue;
         void entryVal;
         values.push({ name: `${upperName}_${upperSnake(entryKey)}`, zodValue: entryKey });
       }
       const enumIR: IREnum = { fullName, values, reserved: [] };
-      ctx.enumCache.set(schema, enumIR);
+      ctx.enumCache.set(identity, enumIR);
       currentMessage.nested.enums.push(enumIR);
       return finalize({ kind: "enum", fullName }, { optional, nullable, allowNullableWrapper, path, warnings, ctx });
     }
     case "literal": {
-      const vals = def.values;
+      const vals = intro.literalValues(identity);
       if (vals.length !== 1) {
         throw new UnsupportedTypeError(path, "z.literal() with multiple values is not supported; use z.enum() instead");
       }
@@ -818,7 +691,7 @@ const resolveConcreteTypeInner = (
       );
     case "string": {
       const scalar = meta.proto ?? "string";
-      const rules = meta.validate === false ? undefined : collectRules(def, scalar);
+      const rules = meta.validate === false ? undefined : collectRules(intro, identity, scalar);
       return finalize({ kind: "scalar", name: scalar }, { optional, nullable, allowNullableWrapper, path, warnings, ctx, rules });
     }
     case "boolean":
@@ -827,13 +700,13 @@ const resolveConcreteTypeInner = (
         { optional, nullable, allowNullableWrapper, path, warnings, ctx },
       );
     case "number": {
-      const scalar = resolveNumberScalar(def, meta, path, warnings);
-      const rules = meta.validate === false ? undefined : collectRules(def, scalar);
+      const scalar = resolveNumberScalar(intro, identity, meta, path, warnings);
+      const rules = meta.validate === false ? undefined : collectRules(intro, identity, scalar);
       return finalize({ kind: "scalar", name: scalar }, { optional, nullable, allowNullableWrapper, path, warnings, ctx, rules });
     }
     case "bigint": {
-      const scalar = resolveBigintScalar(def, meta);
-      const rules = meta.validate === false ? undefined : collectRules(def, scalar);
+      const scalar = resolveBigintScalar(intro, identity, meta);
+      const rules = meta.validate === false ? undefined : collectRules(intro, identity, scalar);
       return finalize({ kind: "scalar", name: scalar }, { optional, nullable, allowNullableWrapper, path, warnings, ctx, rules });
     }
     case "custom":
@@ -841,8 +714,10 @@ const resolveConcreteTypeInner = (
         path,
         "z.instanceof()/custom schemas are not supported except zodem.bytes(); use zodem.bytes() for Uint8Array fields",
       );
+    case "discriminated_union":
+      throw new UnsupportedTypeError(path, "discriminated unions must be processed at the object field level");
     case "union":
-      throw new UnsupportedTypeError(path, "plain z.union() has no proto equivalent; use z.discriminatedUnion() instead");
+      throw new UnsupportedTypeError(path, "plain union() has no proto equivalent; use a discriminated union instead");
     case "intersection":
       throw new UnsupportedTypeError(
         path,
@@ -859,7 +734,7 @@ const resolveConcreteTypeInner = (
     case "promise":
       throw new UnsupportedTypeError(path, "z.promise() has no proto equivalent; unwrap it before passing to zodem.message()");
     default:
-      throw new UnsupportedTypeError(path, `Zod type "${String(def.type)}" is not supported`);
+      throw new UnsupportedTypeError(path, `schema kind "${intro.displayKind(identity)}" is not supported`);
   }
 };
 
@@ -869,7 +744,7 @@ const resolveConcreteTypeInner = (
 
 export const walkObjectIntoMessage = (
   fullName: string,
-  shape: Record<string, AnySchema>,
+  shape: Record<string, StandardSchemaV1>,
   ctx: WalkerContext,
   path: string,
 ): IRMessage => {
@@ -880,17 +755,12 @@ export const walkObjectIntoMessage = (
   return msg;
 };
 
-/** `z.discriminatedUnion()` and `z.union()` share `type: "union"` — the discriminator, not the type tag, is what tells them apart. */
-const isDiscriminatedUnionDef = (def: ZodemDef): def is z.core.$ZodDiscriminatedUnionDef => {
-  return def.type === "union" && "discriminator" in def && typeof def.discriminator === "string";
-};
-
 const processField = (key: string, fieldSchema: StandardSchemaV1, currentMessage: IRMessage, ctx: WalkerContext, path: string): void => {
-  const unwrapped = unwrap(fieldSchema, ctx);
+  const unwrapped = unwrap(fieldSchema, ctx, path);
   const namePreference = unwrapped.meta.name ?? pascalCase(key);
 
-  if (isDiscriminatedUnionDef(unwrapped.def)) {
-    processDiscriminatedUnion(key, unwrapped, unwrapped.def, currentMessage, ctx, path);
+  if (unwrapped.kind === "discriminated_union") {
+    processDiscriminatedUnion(key, unwrapped, currentMessage, ctx, path);
     return;
   }
 
@@ -910,12 +780,15 @@ const processField = (key: string, fieldSchema: StandardSchemaV1, currentMessage
 const processDiscriminatedUnion = (
   fieldKey: string,
   unwrapped: UnwrapResult,
-  def: z.core.$ZodDiscriminatedUnionDef,
   currentMessage: IRMessage,
   ctx: WalkerContext,
   path: string,
 ): void => {
-  const discriminatorKey = def.discriminator;
+  const { intro, identity } = unwrapped;
+  const discriminatorKey = intro.discriminatorKey(identity);
+  if (!discriminatorKey) {
+    throw new UnsupportedTypeError(path, "discriminated union is missing a discriminator key");
+  }
   const oneofName = camelToSnake(fieldKey);
   const memberFieldNames: string[] = [];
   const sharedWarnings = [...unwrapped.warnings];
@@ -923,23 +796,29 @@ const processDiscriminatedUnion = (
     sharedWarnings.push(`${path}: null and absent both collapse to "no case set" for discriminated unions`);
   }
 
-  for (const option of def.options) {
-    const optionDef = defOf(option);
-    if (optionDef.type !== "object") {
-      throw new UnsupportedTypeError(path, "discriminated union branches must be z.object()");
+  for (const option of intro.unionOptions(identity)) {
+    const optionIntro = introspectorFor(option);
+    const optionIdentity = optionIntro.identity(option);
+    if (optionIntro.kind(optionIdentity) !== "object") {
+      throw new UnsupportedTypeError(path, "discriminated union branches must be object schemas");
     }
-    const discField = optionDef.shape[discriminatorKey];
-    if (!discField) {
-      throw new UnsupportedTypeError(path, `branch is missing the discriminator key "${discriminatorKey}"`);
-    }
-    const discFieldDef = unwrap(discField, ctx).def;
-    const literalValues = discFieldDef.type === "literal" ? discFieldDef.values : undefined;
-    const discValue = literalValues?.[0];
-    if (literalValues?.length !== 1 || typeof discValue !== "string") {
-      throw new UnsupportedTypeError(
-        path,
-        `discriminator field "${discriminatorKey}" must be a single string z.literal() per branch`,
-      );
+  let discValue = intro.discriminatorLiteralForOption(identity, optionIdentity);
+    if (discValue === undefined) {
+      const branchShape = optionIntro.objectShape(optionIdentity);
+      const discField = branchShape[discriminatorKey];
+      if (!discField) {
+        throw new UnsupportedTypeError(path, `branch is missing the discriminator key "${discriminatorKey}"`);
+      }
+      const discUnwrapped = unwrap(discField, ctx, `${path}.${discriminatorKey}`);
+      const literalValues = discUnwrapped.kind === "literal" ? discUnwrapped.intro.literalValues(discUnwrapped.identity) : undefined;
+      const fromLiteral = literalValues?.[0];
+      if (literalValues?.length !== 1 || typeof fromLiteral !== "string") {
+        throw new UnsupportedTypeError(
+          path,
+          `discriminator field "${discriminatorKey}" must be a single string literal per branch`,
+        );
+      }
+      discValue = fromLiteral;
     }
 
     const regMeta = getIdentityMeta(schemaIdentity(option));
@@ -948,7 +827,7 @@ const processDiscriminatedUnion = (
       branchFullName = regMeta.fullName;
     } else {
       branchFullName = `${currentMessage.fullName}.${pascalCase(fieldKey)}${pascalCase(discValue)}`;
-      const branchShape: Record<string, AnySchema> = { ...optionDef.shape };
+      const branchShape: Record<string, StandardSchemaV1> = { ...optionIntro.objectShape(optionIdentity) };
       delete branchShape[discriminatorKey];
       const nestedMsg = walkObjectIntoMessage(branchFullName, branchShape, ctx, `${path}.${discValue}`);
       currentMessage.nested.messages.push(nestedMsg);
