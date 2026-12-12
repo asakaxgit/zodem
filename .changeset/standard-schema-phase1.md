@@ -15,3 +15,5 @@
 - **`zod`** is an optional peer dependency of `@zodem/core`; the protobuf walker still requires Zod until Phase 3.
 
 Update call sites to `zodem.schema(z.object({...}))` (or other vendors) and `.meta()` on the wrapper for wire/LLM overrides.
+
+`@zodem/llm` (Phase 2): `toJsonSchema` / tool helpers accept **`ZodemSchema` only** and emit JSON Schema via **`~standard.jsonSchema.output`** (no `zod` peer dependency). Valibot requires `toStandardJsonSchema()` from `@valibot/to-json-schema`. Legacy `toJsonSchema` target `"draft-04"` maps to `"draft-07"`.

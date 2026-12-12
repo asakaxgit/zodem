@@ -406,20 +406,31 @@ at generation time against buf's standard RPC naming lint rules, so the output n
 tool-call definitions — the "AI" in the tagline above. Unlike `@zodem/proto` and `@zodem/codec`,
 it deliberately **doesn't** go through the walker/IR: that IR is shaped for what protobuf can
 represent, so it rejects `z.union()`, `z.tuple()`, `z.intersection()`, `z.map()`, and `z.set()`.
-None of those restrictions make sense for JSON Schema, and Zod 4 already ships a complete native
-converter (`z.toJSONSchema()`), so `@zodem/llm` calls that directly on the real Zod schema instead
-of reinventing a more limited version of it.
+None of those restrictions make sense for JSON Schema, so `@zodem/llm` calls each
+`ZodemSchema`'s vendor through [Standard JSON Schema](https://github.com/standard-schema/standard-schema)
+(`vendor["~standard"].jsonSchema.output({ target })`) instead of reinventing a more limited
+converter on the walker IR.
+
+Supported vendors include **Zod 4 (classic)**, **ArkType 3**, and **Valibot** when wrapped with
+`toStandardJsonSchema()` from `@valibot/to-json-schema`. Raw Valibot and `zod/mini` (no
+`~standard.jsonSchema`) fail with a clear `ZodemError`. `@zodem/llm` has **no** `zod`
+peer dependency — pass `ZodemSchema` wrappers only; use `.vendor` for vendor-specific APIs.
 
 ```ts
 import { z } from "zod";
 import { zodem } from "@zodem/core";
 import { toOpenAiTool, toAnthropicTool, toGeminiTool, toJsonSchema } from "@zodem/llm";
 
-export const CreateUserRequest = zodem.message("acme.user.v1.CreateUserRequest", {
-  email: z.string().email(),
-  displayName: z.string().min(1).max(100).meta({ llm: { name: "display_name" } }),
-  internalOnly: z.string().meta({ llm: false }), // present on the wire, hidden from the LLM
-});
+export const CreateUserRequest = zodem.message(
+  "acme.user.v1.CreateUserRequest",
+  zodem.schema(
+    z.object({
+      email: z.string().email(),
+      displayName: zodem.schema(z.string().min(1).max(100)).meta({ llm: { name: "display_name" } }),
+      internalOnly: zodem.schema(z.string()).meta({ llm: false }), // present on the wire, hidden from the LLM
+    }),
+  ),
+);
 
 toAnthropicTool({ name: "createUser", description: "Create a new user", input: CreateUserRequest });
 // { name: "createUser", description: "Create a new user", input_schema: { type: "object", properties: {
@@ -434,10 +445,12 @@ Structured Outputs (`response_format`), or just to validate what a tool call ret
 tool-call wrapping involved.
 
 ```ts
-export const CreateUserResponse = zodem.message("acme.user.v1.CreateUserResponse", {
-  id: z.string(),
-  email: z.string().email(),
-});
+import { validateWith } from "@zodem/core";
+
+export const CreateUserResponse = zodem.message(
+  "acme.user.v1.CreateUserResponse",
+  zodem.schema(z.object({ id: z.string(), email: z.string().email() })),
+);
 
 toJsonSchema(CreateUserResponse);
 // { type: "object", properties: {
@@ -445,8 +458,27 @@ toJsonSchema(CreateUserResponse);
 //   email: { type: "string", format: "email" }
 // }, required: ["id", "email"], additionalProperties: false }
 
-CreateUserResponse.parse(JSON.parse(llmResponseJson)); // validate what came back
+await validateWith(CreateUserResponse, JSON.parse(llmResponseJson)); // validate what came back
 ```
+
+Valibot users wrap the root schema once, attach field `.meta({ llm })` via `zodem.schema(field)` on
+the Valibot field objects, then register the standard wrapper:
+
+```ts
+import { object, string } from "valibot";
+import { toStandardJsonSchema } from "@valibot/to-json-schema";
+
+const displayName = string();
+zodem.schema(displayName).meta({ llm: { name: "display_name" } });
+export const CreateUserRequest = zodem.message(
+  "acme.user.v1.CreateUserRequest",
+  zodem.schema(toStandardJsonSchema(object({ email: string(), displayName }))),
+);
+```
+
+`toJsonSchema(..., { target })` accepts `"draft-2020-12"`, `"draft-07"`, and `"openapi-3.0"`.
+Legacy `"draft-04"` is mapped to `"draft-07"` (draft-04 is not a Standard JSON Schema target; use
+`"openapi-3.0"` when you need the OpenAPI 3.0 subset).
 
 `zodem.schema(field).meta({ llm })` is the escape hatch for the LLM-facing shape specifically —
 `false` omits a field, `{ name }` renames it — independent of the wire/proto shape either way.
@@ -459,7 +491,7 @@ vendor's tool-call format, and `toolsForService(fullName, vendor)` does every me
 registered `zodem.service()` at once. Gemini's function-declaration schema (an OpenAPI 3.0
 subset) has no `$ref` support — a genuinely self-referential input (`z.lazy()`) can't be
 represented for Gemini and `toGeminiTool` throws rather than emit broken output; everything else
-is inlined automatically (Zod's default behavior, not something `@zodem/llm` has to do itself).
+is usually inlined by the vendor's JSON Schema emitter; `@zodem/llm` only guards the Gemini case.
 
 ## The full-stack example
 
@@ -526,7 +558,7 @@ None of these are wrong — they're answering different questions:
 | [`@zodem/proto`](packages/proto) | Pure IR → `.proto` text emitter, deterministic output, multi-package imports. |
 | [`@zodem/codec`](packages/codec) | Runtime, IR-driven codec between Zod values and protobuf-es objects. |
 | [`@zodem/cli`](packages/cli) | The `zodem` binary — `generate` and `rename`, config loading. |
-| [`@zodem/llm`](packages/llm) | JSON Schema / vendor tool-call emission, built directly on Zod's own `toJSONSchema()` — bypasses the walker/IR on purpose. |
+| [`@zodem/llm`](packages/llm) | JSON Schema / vendor tool-call emission via Standard JSON Schema on `ZodemSchema.vendor` — bypasses the walker/IR on purpose. |
 
 ## Roadmap
 
