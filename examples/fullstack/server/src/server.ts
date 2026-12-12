@@ -3,29 +3,27 @@ import { createServer } from "node:http";
 import { Code, ConnectError, type ConnectRouter } from "@connectrpc/connect";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 import { createFrom } from "@zodem/codec";
-import type { z } from "zod";
+import { formatValidationIssues, safeValidateWith , type ZodemInferOutput } from "@zodem/core";
 import { zod, proto, codecs } from "@example/shared";
 
-// In-memory store. Values are Zod-shaped (the validated domain type), not
+type User = ZodemInferOutput<typeof zod.User>;
+
+// In-memory store. Values are domain types (validated via Standard Schema), not
 // protobuf-es messages — proto is a transport concern, not how this service
 // thinks about its data.
-const users = new Map<string, z.infer<typeof zod.User>>();
-
-const zodErrorMessage = (error: z.ZodError): string => {
-  return error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`).join("; ");
-};
+const users = new Map<string, User>();
 
 const routes = (router: ConnectRouter): void => {
   router.service(proto.UserService, {
     async createUser(req) {
       const requestCodec = codecs.get("acme.user.v1.CreateUserRequest")!;
       const raw = requestCodec.decode(req);
-      const parsed = zod.CreateUserRequest.safeParse(raw);
+      const parsed = await safeValidateWith(zod.CreateUserRequest, raw);
       if (!parsed.success) {
-        throw new ConnectError(zodErrorMessage(parsed.error), Code.InvalidArgument);
+        throw new ConnectError(formatValidationIssues(parsed.issues), Code.InvalidArgument);
       }
 
-      const user: z.infer<typeof zod.User> = {
+      const user: User = {
         id: randomUUID(),
         createdAt: new Date(),
         ...parsed.data,
@@ -39,9 +37,9 @@ const routes = (router: ConnectRouter): void => {
     async getUser(req) {
       const requestCodec = codecs.get("acme.user.v1.GetUserRequest")!;
       const raw = requestCodec.decode(req);
-      const parsed = zod.GetUserRequest.safeParse(raw);
+      const parsed = await safeValidateWith(zod.GetUserRequest, raw);
       if (!parsed.success) {
-        throw new ConnectError(zodErrorMessage(parsed.error), Code.InvalidArgument);
+        throw new ConnectError(formatValidationIssues(parsed.issues), Code.InvalidArgument);
       }
 
       const user = users.get(parsed.data.id);

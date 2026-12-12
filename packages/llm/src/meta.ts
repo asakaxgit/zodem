@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { readFieldMeta, type ZodemFieldMeta } from "@zodem/core";
+import {
+  type AnyZodSchema,
+  isZodemSchema,
+  isZodVendorSchema,
+  readFieldMeta,
+  schemaIdentity,
+  type ZodemFieldMeta,
+  type ZodemSchema,
+} from "@zodem/core";
 
 /**
  * Peels the same presence/refinement wrappers `packages/core/src/walker.ts`'s
@@ -20,7 +28,7 @@ type Peeled =
   | z.ZodCatch<z.ZodType>
   | z.ZodReadonly<z.ZodType>;
 
-const isPeelable = (schema: z.ZodType): schema is Peeled => {
+const isPeelable = (schema: AnyZodSchema): schema is Peeled => {
   return (
     schema instanceof z.ZodOptional ||
     schema instanceof z.ZodNullable ||
@@ -32,10 +40,17 @@ const isPeelable = (schema: z.ZodType): schema is Peeled => {
   );
 };
 
-export const readZodemMeta = (schema: z.ZodType): ZodemFieldMeta => {
-  const own = readFieldMeta(schema);
-  if (isPeelable(schema)) {
-    return { ...readZodemMeta(schema.unwrap()), ...own };
+export const readZodemMeta = (field: ZodemSchema | AnyZodSchema): ZodemFieldMeta => {
+  const identity = schemaIdentity(field);
+  const own = readFieldMeta(identity);
+  if (isZodemSchema(field)) {
+    return own;
+  }
+  if (!isZodVendorSchema(field)) {
+    return own;
+  }
+  if (isPeelable(field)) {
+    return { ...readZodemMeta(field.unwrap()), ...own };
   }
   return own;
 };

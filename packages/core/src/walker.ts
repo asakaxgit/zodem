@@ -1,3 +1,4 @@
+import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { z } from "zod";
 import type {
   IREnum,
@@ -15,7 +16,7 @@ import type {
 } from "./ir.js";
 import { ZodemError, UnsupportedTypeError } from "./errors.js";
 import {
-  zodemRegistry,
+  getIdentityMeta,
   getRegisteredMessages,
   getRegisteredServices,
   readFieldMeta,
@@ -23,6 +24,8 @@ import {
   type ZodemServiceDef,
 } from "./registry.js";
 import { camelToSnake, pascalCase, upperSnake } from "./naming.js";
+import { isZodemSchema, schemaIdentity } from "./schema.js";
+import { requireZodSchema } from "./zod-schema.js";
 
 // ---------------------------------------------------------------------------
 // The Zod-internals boundary.
@@ -42,6 +45,12 @@ import { camelToSnake, pascalCase, upperSnake } from "./naming.js";
 // ---------------------------------------------------------------------------
 
 type AnySchema = z.core.$ZodType;
+
+/** Unwrap a field value that may be a bare Zod schema or a {@link ZodemSchema} wrapper. */
+const asZodField = (field: StandardSchemaV1, path: string): AnySchema => {
+  const vendor = isZodemSchema(field) ? field.vendor : field;
+  return requireZodSchema(vendor, path);
+};
 
 /**
  * Every def kind this walker reads a payload off. The "-FormatDef" members
@@ -95,6 +104,13 @@ const defOf = (schema: AnySchema): ZodemDef => {
   // way, failing here with a clear message beats a confusing crash three
   // functions later, deep inside `resolveConcreteTypeInner`'s switch.
   if (typeof def?.type !== "string") {
+    const id = getIdentityMeta(schemaIdentity(schema));
+    if (id?.kind === "bytes") {
+      throw new UnsupportedTypeError(
+        "map key",
+        'map keys must be string or an integral/bool scalar, got "bytes" — proto3 map keys can\'t be float, double, bytes, message, or enum',
+      );
+    }
     throw new ZodemError(`internal error: expected a Zod schema def with a string "type", got ${JSON.stringify(def)} — check the installed zod version`);
   }
   // biome-ignore lint/nursery/noUnsafeTypeAssertion: the one sanctioned crossing into Zod internals (zod.dev/library-authors). A downcast from the declared base `$ZodTypeDef` — already checked to have the shape it should — to the per-kind subtype Zod actually constructed; everything downstream is fully typed.
@@ -169,7 +185,8 @@ export const walkRegistry = (): WalkResult => {
   const ctx = new WalkerContext();
   const messages: IRMessage[] = [];
   for (const { fullName, schema } of getRegisteredMessages()) {
-    const def = defOf(schema);
+    const zodSchema = requireZodSchema(schema.vendor, fullName);
+    const def = defOf(zodSchema);
     if (def.type !== "object") {
       throw new ZodemError(`"${fullName}" was registered with zodem.message() but is not a z.object()`);
     }
@@ -201,9 +218,26 @@ interface UnwrapResult {
   lazyChain: AnySchema[];
 }
 
-const unwrap = (schema: AnySchema, ctx: WalkerContext): UnwrapResult => {
-  const def = defOf(schema);
-  const ownMeta = readFieldMeta(schema);
+const unwrap = (schema: StandardSchemaV1, ctx: WalkerContext, path = "<field>"): UnwrapResult => {
+  const identity = schemaIdentity(schema);
+  const ownMeta = readFieldMeta(identity);
+  const regMeta = getIdentityMeta(identity);
+  if (regMeta?.kind === "bytes") {
+    const vendor = isZodemSchema(schema) ? schema.vendor : schema;
+    return {
+      // biome-ignore lint/nursery/noUnsafeTypeAssertion: zodem.bytes() vendor is not a Zod schema — resolveConcreteType uses identity meta, not `def`.
+      schema: vendor as AnySchema,
+      def: { type: "never" } satisfies OpaqueDef,
+      optional: false,
+      nullable: false,
+      meta: ownMeta,
+      warnings: [],
+      lazyChain: [],
+    };
+  }
+
+  const zodSchema = asZodField(schema, path);
+  const def = defOf(zodSchema);
 
   const wrap = (inner: UnwrapResult, patch: Partial<Omit<UnwrapResult, "meta">> = {}): UnwrapResult => ({
     schema: patch.schema ?? inner.schema,
@@ -237,18 +271,18 @@ const unwrap = (schema: AnySchema, ctx: WalkerContext): UnwrapResult => {
       });
     }
     case "lazy": {
-      if (ctx.visitingLazy.has(schema)) {
+      if (ctx.visitingLazy.has(zodSchema)) {
         throw new UnsupportedTypeError(
           "<lazy>",
           "self-referential z.lazy() without a registered zodem.message() has no stable identity to reference; wrap the recursive type in zodem.message() so z.lazy(() => TheMessage) can point at it by name",
         );
       }
-      ctx.visitingLazy.add(schema);
+      ctx.visitingLazy.add(zodSchema);
       const inner = unwrap(def.getter(), ctx);
-      return wrap(inner, { lazyChain: [...inner.lazyChain, schema] });
+      return wrap(inner, { lazyChain: [...inner.lazyChain, zodSchema] });
     }
     default:
-      return { schema, def, optional: false, nullable: false, meta: ownMeta, warnings: [], lazyChain: [] };
+      return { schema: zodSchema, def, optional: false, nullable: false, meta: ownMeta, warnings: [], lazyChain: [] };
   }
 };
 
@@ -653,7 +687,7 @@ const resolveConcreteTypeInner = (
   const { schema, def, optional, nullable, meta } = unwrapped;
   const warnings = [...unwrapped.warnings];
 
-  const regMeta = zodemRegistry.get(schema);
+  const regMeta = getIdentityMeta(schemaIdentity(schema));
   if (regMeta?.kind === "bytes") {
     return finalize({ kind: "scalar", name: "bytes" }, { optional, nullable, allowNullableWrapper, path, warnings, ctx });
   }
@@ -851,7 +885,7 @@ const isDiscriminatedUnionDef = (def: ZodemDef): def is z.core.$ZodDiscriminated
   return def.type === "union" && "discriminator" in def && typeof def.discriminator === "string";
 };
 
-const processField = (key: string, fieldSchema: AnySchema, currentMessage: IRMessage, ctx: WalkerContext, path: string): void => {
+const processField = (key: string, fieldSchema: StandardSchemaV1, currentMessage: IRMessage, ctx: WalkerContext, path: string): void => {
   const unwrapped = unwrap(fieldSchema, ctx);
   const namePreference = unwrapped.meta.name ?? pascalCase(key);
 
@@ -908,7 +942,7 @@ const processDiscriminatedUnion = (
       );
     }
 
-    const regMeta = zodemRegistry.get(option);
+    const regMeta = getIdentityMeta(schemaIdentity(option));
     let branchFullName: string;
     if (regMeta?.kind === "message") {
       branchFullName = regMeta.fullName;
@@ -942,8 +976,8 @@ const processDiscriminatedUnion = (
 const walkService = (def: ZodemServiceDef): IRService => {
   const methods: IRMethod[] = [];
   for (const [name, m] of Object.entries(def.methods)) {
-    const inputMeta = zodemRegistry.get(m.input);
-    const outputMeta = zodemRegistry.get(m.output);
+    const inputMeta = getIdentityMeta(schemaIdentity(m.input));
+    const outputMeta = getIdentityMeta(schemaIdentity(m.output));
     if (inputMeta?.kind !== "message") {
       throw new ZodemError(`${def.fullName}.${name}: input must be a zodem.message()`);
     }

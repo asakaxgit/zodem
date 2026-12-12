@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { zodem, resetRegistry } from "@zodem/core";
+import { zodem, resetRegistry, requireZodSchema, type ZodemSchema } from "@zodem/core";
 import { toOpenAiTool, toAnthropicTool, toGeminiTool, toolsForService } from "../src/tools.js";
 import { props } from "./helpers.js";
 
@@ -9,12 +9,12 @@ beforeEach(() => {
 });
 
 const registerService = () => {
-  const CreateUserRequest = zodem.message("acme.user.v1.CreateUserRequest", {
+  const CreateUserRequest = zodem.message("acme.user.v1.CreateUserRequest", zodem.schema(z.object({
     email: z.string().email(),
-  });
-  const CreateUserResponse = zodem.message("acme.user.v1.CreateUserResponse", {
+  })));
+  const CreateUserResponse = zodem.message("acme.user.v1.CreateUserResponse", zodem.schema(z.object({
     id: z.string(),
-  });
+  })));
   zodem.service("acme.user.v1.UserService", {
     createUser: { input: CreateUserRequest, output: CreateUserResponse, description: "Create a new user" },
   });
@@ -32,7 +32,7 @@ describe("toOpenAiTool", () => {
   });
 
   it("forces additionalProperties: false on every object node", () => {
-    const input = z.object({ nested: z.object({ x: z.string() }) });
+    const input = zodem.schema(z.object({ nested: z.object({ x: z.string() }) }));
     const tool = toOpenAiTool({ name: "t", input });
     expect(tool.function.parameters.additionalProperties).toBe(false);
     const nested = props(tool.function.parameters).nested;
@@ -53,10 +53,10 @@ describe("toAnthropicTool", () => {
 describe("toGeminiTool", () => {
   it("wraps as { name, description, parameters } with no $ref anywhere", () => {
     const Address = z.object({ city: z.string(), country: z.string() });
-    const User = zodem.message("acme.user.v1.User", {
+    const User = zodem.message("acme.user.v1.User", zodem.schema(z.object({
       home: Address,
       work: Address, // reused schema — must not produce a $ref (Zod inlines by default)
-    });
+    })));
     const tool = toGeminiTool({ name: "t", input: User });
     expect(JSON.stringify(tool)).not.toContain("$ref");
     expect(tool.parameters.type).toBe("object");
@@ -66,11 +66,12 @@ describe("toGeminiTool", () => {
     // `categoryRef` breaks the self-reference cycle: it has a fixed, explicit
     // type that doesn't depend on inferring `Category`'s type, so `Category`
     // can in turn be inferred from `zodem.message()`'s return with no cast.
-    const categoryRef: z.ZodType = z.lazy(() => Category);
-    const Category = zodem.message("acme.cat.v1.Category", {
+    let Category!: ZodemSchema<{ name: string; children: unknown[] }>;
+    const categoryRef = z.lazy(() => requireZodSchema(Category.vendor, "Category"));
+    Category = zodem.message("acme.cat.v1.Category", zodem.schema(z.object({
       name: z.string(),
       children: z.array(categoryRef),
-    });
+    })));
     expect(() => toGeminiTool({ name: "cat", input: Category })).toThrow(/gemini.*\$ref|recursive|self-referential/iu);
   });
 });

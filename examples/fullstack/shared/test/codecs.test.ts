@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { toBinary, fromBinary } from "@bufbuild/protobuf";
 import { asInit, createFrom } from "@zodem/codec";
-import type { z } from "zod";
+import { validateWith, type ZodemInferOutput } from "@zodem/core";
 import { codecs } from "../src/codecs.js";
 import { CreateUserRequest as ZodCreateUserRequest } from "../src/schemas/user.js";
 import { CreateUserRequestSchema } from "../src/gen/acme/user/v1/user_pb.js";
 
 describe("shared codecs: real wire round-trip", () => {
-  it("Zod value -> codec -> protobuf-es create() -> real binary wire bytes -> back", () => {
-    const zodValue: z.infer<typeof ZodCreateUserRequest> = {
+  it("Zod value -> codec -> protobuf-es create() -> real binary wire bytes -> back", async () => {
+    const zodValue: ZodemInferOutput<typeof ZodCreateUserRequest> = {
       email: "amy@example.com",
       displayName: "Amy",
       age: 34,
@@ -18,7 +18,7 @@ describe("shared codecs: real wire round-trip", () => {
     };
 
     // this is exactly what a Connect server handler would do with a validated request
-    const parsed = ZodCreateUserRequest.parse(zodValue);
+    const parsed = await validateWith(ZodCreateUserRequest, zodValue);
     const codec = codecs.get("acme.user.v1.CreateUserRequest")!;
     const initObject = codec.encode(parsed);
 
@@ -34,7 +34,7 @@ describe("shared codecs: real wire round-trip", () => {
 
     const decoded = codec.decode(decodedProto);
     expect(decoded).toEqual(parsed);
-    expect(() => ZodCreateUserRequest.parse(decoded)).not.toThrow();
+    await expect(validateWith(ZodCreateUserRequest, decoded)).resolves.toBeDefined();
   });
 
   it("a non-null nickname survives the full round-trip", () => {

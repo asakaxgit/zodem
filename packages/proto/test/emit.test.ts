@@ -29,15 +29,15 @@ const generate = (opts: { validate?: boolean } = {}): string => {
 
 describe("emitProto: the handoff §4 example", () => {
   it("matches the expected shape", () => {
-    zodem.message("acme.user.v1.User", {
+    zodem.message("acme.user.v1.User", zodem.schema(z.object({
       id: z.string().uuid(),
       email: z.string().email(),
-      age: z.number().int().min(0).max(150).meta({ proto: "int32" }),
+      age: zodem.schema(z.number().int().min(0).max(150)).meta({ proto: "int32" }),
       role: z.enum(["admin", "member"]),
       nickname: z.string().optional(),
       address: z.object({ city: z.string(), country: z.string() }),
       createdAt: z.date(),
-    });
+    })));
     expect(generate()).toMatchSnapshot();
   });
 });
@@ -46,14 +46,14 @@ describe("emitProto: discriminated union", () => {
   it("emits a oneof with sibling branch messages", () => {
     const Circle = z.object({ kind: z.literal("circle"), radius: z.number() });
     const Square = z.object({ kind: z.literal("square"), side: z.number() });
-    zodem.message("acme.user.v1.Container", { shape: z.discriminatedUnion("kind", [Circle, Square]) });
+    zodem.message("acme.user.v1.Container", zodem.schema(z.object({ shape: z.discriminatedUnion("kind", [Circle, Square]) })));
     expect(generate()).toMatchSnapshot();
   });
 });
 
 describe("emitProto: nullable wrapper", () => {
   it("emits a google.protobuf.StringValue field with the wrappers import", () => {
-    zodem.message("acme.user.v1.Profile", { bio: z.string().nullable() });
+    zodem.message("acme.user.v1.Profile", zodem.schema(z.object({ bio: z.string().nullable() })));
     const text = generate();
     expect(text).toContain('import "google/protobuf/wrappers.proto";');
     expect(text).toContain("google.protobuf.StringValue bio = 1;");
@@ -62,26 +62,26 @@ describe("emitProto: nullable wrapper", () => {
 
 describe("emitProto: protovalidate field options", () => {
   it("renders nothing when validate is off, even though rules were collected", () => {
-    zodem.message("acme.user.v1.A", { email: z.string().email() });
+    zodem.message("acme.user.v1.A", zodem.schema(z.object({ email: z.string().email() })));
     const text = generate();
     expect(text).not.toContain("buf.validate");
     expect(text).toContain("string email = 1;");
   });
 
   it("renders a single-rule group as `[(buf.validate.field).<group> = {...}]`", () => {
-    zodem.message("acme.user.v1.A", { email: z.string().email() });
+    zodem.message("acme.user.v1.A", zodem.schema(z.object({ email: z.string().email() })));
     const text = generate({ validate: true });
     expect(text).toContain("string email = 1 [(buf.validate.field).string = {email: true}];");
   });
 
   it("renders multiple rules in the same group as one message literal", () => {
-    zodem.message("acme.user.v1.A", { name: z.string().min(1).max(100) });
+    zodem.message("acme.user.v1.A", zodem.schema(z.object({ name: z.string().min(1).max(100) })));
     const text = generate({ validate: true });
     expect(text).toContain("string name = 1 [(buf.validate.field).string = {min_len: 1, max_len: 100}];");
   });
 
   it("renders repeated size rules plus nested `items`", () => {
-    zodem.message("acme.user.v1.A", { tags: z.array(z.string().min(1)).min(1).max(5) });
+    zodem.message("acme.user.v1.A", zodem.schema(z.object({ tags: z.array(z.string().min(1)).min(1).max(5) })));
     const text = generate({ validate: true });
     expect(text).toContain(
       "repeated string tags = 1 [(buf.validate.field).repeated = {min_items: 1, max_items: 5, items: {string: {min_len: 1}}}];",
@@ -89,13 +89,13 @@ describe("emitProto: protovalidate field options", () => {
   });
 
   it("keeps the string rule group for a nullable field, even though the wire type is a wrapper", () => {
-    zodem.message("acme.user.v1.A", { email: z.string().email().nullable() });
+    zodem.message("acme.user.v1.A", zodem.schema(z.object({ email: z.string().email().nullable() })));
     const text = generate({ validate: true });
     expect(text).toContain("google.protobuf.StringValue email = 1 [(buf.validate.field).string = {email: true}];");
   });
 
   it("emits no options for a field with no rules, even with validate on", () => {
-    zodem.message("acme.user.v1.A", { plain: z.string() });
+    zodem.message("acme.user.v1.A", zodem.schema(z.object({ plain: z.string() })));
     const text = generate({ validate: true });
     expect(text).toContain("string plain = 1;");
   });
@@ -130,13 +130,13 @@ describe("computeFileImports: protovalidate", () => {
 describe("emitProto: reserved fields survive removal", () => {
   it("emits a reserved statement for a removed field", () => {
     resetRegistry();
-    zodem.message("acme.user.v1.A", { x: z.string(), y: z.string() });
+    zodem.message("acme.user.v1.A", zodem.schema(z.object({ x: z.string(), y: z.string() })));
     const walked1 = walkRegistry();
     const lock = loadLock("/nonexistent/zodem.lock.json");
     syncMessage(walked1.messages[0]!, lock, { allowBreaking: false });
 
     resetRegistry();
-    zodem.message("acme.user.v1.A", { x: z.string() });
+    zodem.message("acme.user.v1.A", zodem.schema(z.object({ x: z.string() })));
     const walked2 = walkRegistry();
     syncMessage(walked2.messages[0]!, lock, { allowBreaking: false });
 

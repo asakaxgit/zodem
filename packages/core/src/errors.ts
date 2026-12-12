@@ -50,3 +50,19 @@ export class DuplicateRegistrationError extends ZodemError {
 
 /** A `zodem rename` command couldn't be applied to the lockfile as given. */
 export class RenameError extends ZodemError {}
+
+/** `validateWith` failed — carries normalized Standard Schema issues. */
+export class StandardValidationError extends ZodemError {
+  readonly issues: ReadonlyArray<{ message: string; path: readonly (string | number)[] }>;
+
+  constructor(issues: ReadonlyArray<{ message: string; path: readonly (string | number)[] }>) {
+    const detail = issues
+      .map((issue) => {
+        const at = issue.path.length === 0 ? "(root)" : issue.path.join(".");
+        return `${at}: ${issue.message}`;
+      })
+      .join("; ");
+    super(detail);
+    this.issues = issues;
+  }
+}
