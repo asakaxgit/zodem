@@ -9,12 +9,12 @@ beforeEach(() => {
 });
 
 const registerService = () => {
-  const CreateUserRequest = zodem.message("acme.user.v1.CreateUserRequest", {
+  const CreateUserRequest = zodem.message("acme.user.v1.CreateUserRequest", z.object({
     email: z.string().email(),
-  });
-  const CreateUserResponse = zodem.message("acme.user.v1.CreateUserResponse", {
+  }));
+  const CreateUserResponse = zodem.message("acme.user.v1.CreateUserResponse", z.object({
     id: z.string(),
-  });
+  }));
   zodem.service("acme.user.v1.UserService", {
     createUser: { input: CreateUserRequest, output: CreateUserResponse, description: "Create a new user" },
   });
@@ -53,10 +53,10 @@ describe("toAnthropicTool", () => {
 describe("toGeminiTool", () => {
   it("wraps as { name, description, parameters } with no $ref anywhere", () => {
     const Address = z.object({ city: z.string(), country: z.string() });
-    const User = zodem.message("acme.user.v1.User", {
+    const User = zodem.message("acme.user.v1.User", z.object({
       home: Address,
       work: Address, // reused schema — must not produce a $ref (Zod inlines by default)
-    });
+    }));
     const tool = toGeminiTool({ name: "t", input: User });
     expect(JSON.stringify(tool)).not.toContain("$ref");
     expect(tool.parameters.type).toBe("object");
@@ -67,10 +67,10 @@ describe("toGeminiTool", () => {
     // type that doesn't depend on inferring `Category`'s type, so `Category`
     // can in turn be inferred from `zodem.message()`'s return with no cast.
     const categoryRef: z.ZodType = z.lazy(() => Category);
-    const Category = zodem.message("acme.cat.v1.Category", {
+    const Category = zodem.message("acme.cat.v1.Category", z.object({
       name: z.string(),
       children: z.array(categoryRef),
-    });
+    }));
     expect(() => toGeminiTool({ name: "cat", input: Category })).toThrow(/gemini.*\$ref|recursive|self-referential/iu);
   });
 });

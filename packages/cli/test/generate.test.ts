@@ -48,11 +48,11 @@ const SCHEMA_VALIDATE = `
 import { z } from "zod";
 import { zodem } from "@zodem/core";
 
-export const User = zodem.message("acme.user.v1.User", {
+export const User = zodem.message("acme.user.v1.User", z.object({
   id: z.string().uuid(),
   email: z.string().email(),
-  age: z.number().int().min(0).max(150).meta({ proto: "int32" }),
-});
+  age: zodem.meta(z.number().int().min(0).max(150), { proto: "int32" }),
+}));
 `;
 
 // The vendored buf/validate/validate.proto lives once in the fullstack
@@ -74,15 +74,15 @@ const SCHEMA_V1 = `
 import { z } from "zod";
 import { zodem } from "@zodem/core";
 
-export const User = zodem.message("acme.user.v1.User", {
+export const User = zodem.message("acme.user.v1.User", z.object({
   id: z.string().uuid(),
   email: z.string().email(),
-  age: z.number().int().min(0).max(150).meta({ proto: "int32" }),
+  age: zodem.meta(z.number().int().min(0).max(150), { proto: "int32" }),
   role: z.enum(["admin", "member"]),
   nickname: z.string().optional(),
   address: z.object({ city: z.string(), country: z.string() }),
   createdAt: z.date(),
-});
+}));
 `;
 
 // same as V1 but "nickname" removed and "phone" added — exercises reserved + breaking rails
@@ -90,39 +90,39 @@ const SCHEMA_V2 = `
 import { z } from "zod";
 import { zodem } from "@zodem/core";
 
-export const User = zodem.message("acme.user.v1.User", {
+export const User = zodem.message("acme.user.v1.User", z.object({
   id: z.string().uuid(),
   email: z.string().email(),
-  age: z.number().int().min(0).max(150).meta({ proto: "int32" }),
+  age: zodem.meta(z.number().int().min(0).max(150), { proto: "int32" }),
   role: z.enum(["admin", "member"]),
   phone: z.string().optional(),
   address: z.object({ city: z.string(), country: z.string() }),
   createdAt: z.date(),
-});
+}));
 `;
 
 const SCHEMA_REORDERED = `
 import { z } from "zod";
 import { zodem } from "@zodem/core";
 
-export const User = zodem.message("acme.user.v1.User", {
+export const User = zodem.message("acme.user.v1.User", z.object({
   createdAt: z.date(),
   address: z.object({ country: z.string(), city: z.string() }),
   nickname: z.string().optional(),
   role: z.enum(["member", "admin"]),
-  age: z.number().int().min(0).max(150).meta({ proto: "int32" }),
+  age: zodem.meta(z.number().int().min(0).max(150), { proto: "int32" }),
   email: z.string().email(),
   id: z.string().uuid(),
-});
+}));
 `;
 
 const SCHEMA_BREAKING = `
 import { z } from "zod";
 import { zodem } from "@zodem/core";
 
-export const User = zodem.message("acme.user.v1.User", {
+export const User = zodem.message("acme.user.v1.User", z.object({
   id: z.number(),
-});
+}));
 `;
 
 const writeProject = (schema: string): void => {
@@ -264,15 +264,15 @@ const SCHEMA_RENAMED_FIELD = `
 import { z } from "zod";
 import { zodem } from "@zodem/core";
 
-export const User = zodem.message("acme.user.v1.User", {
+export const User = zodem.message("acme.user.v1.User", z.object({
   id: z.string().uuid(),
   email: z.string().email(),
-  age: z.number().int().min(0).max(150).meta({ proto: "int32" }),
+  age: zodem.meta(z.number().int().min(0).max(150), { proto: "int32" }),
   role: z.enum(["admin", "member"]),
   fullName: z.string().optional(),
   address: z.object({ city: z.string(), country: z.string() }),
   createdAt: z.date(),
-});
+}));
 `;
 
 // same shape as SCHEMA_V1 but the message's own name changes
@@ -280,15 +280,15 @@ const SCHEMA_RENAMED_MESSAGE = `
 import { z } from "zod";
 import { zodem } from "@zodem/core";
 
-export const Account = zodem.message("acme.user.v1.Account", {
+export const Account = zodem.message("acme.user.v1.Account", z.object({
   id: z.string().uuid(),
   email: z.string().email(),
-  age: z.number().int().min(0).max(150).meta({ proto: "int32" }),
+  age: zodem.meta(z.number().int().min(0).max(150), { proto: "int32" }),
   role: z.enum(["admin", "member"]),
   nickname: z.string().optional(),
   address: z.object({ city: z.string(), country: z.string() }),
   createdAt: z.date(),
-});
+}));
 `;
 
 describe("zodem rename: end-to-end", () => {
@@ -361,15 +361,15 @@ const SCHEMA_TWO_PACKAGES = `
 import { z } from "zod";
 import { zodem } from "@zodem/core";
 
-export const Address = zodem.message("acme.address.v1.Address", {
+export const Address = zodem.message("acme.address.v1.Address", z.object({
   city: z.string(),
   country: z.string(),
-});
+}));
 
-export const User = zodem.message("acme.user.v1.User", {
+export const User = zodem.message("acme.user.v1.User", z.object({
   id: z.string().uuid(),
   address: Address,
-});
+}));
 `;
 
 describe("zodem generate: multi-package", () => {

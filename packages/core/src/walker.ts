@@ -15,7 +15,7 @@ import type {
 } from "./ir.js";
 import { ZodemError, UnsupportedTypeError } from "./errors.js";
 import {
-  zodemRegistry,
+  getIdentityMeta,
   getRegisteredMessages,
   getRegisteredServices,
   readFieldMeta,
@@ -23,6 +23,7 @@ import {
   type ZodemServiceDef,
 } from "./registry.js";
 import { camelToSnake, pascalCase, upperSnake } from "./naming.js";
+import { requireZodSchema } from "./zod-schema.js";
 
 // ---------------------------------------------------------------------------
 // The Zod-internals boundary.
@@ -95,6 +96,13 @@ const defOf = (schema: AnySchema): ZodemDef => {
   // way, failing here with a clear message beats a confusing crash three
   // functions later, deep inside `resolveConcreteTypeInner`'s switch.
   if (typeof def?.type !== "string") {
+    const id = getIdentityMeta(schema);
+    if (id?.kind === "bytes") {
+      throw new UnsupportedTypeError(
+        "map key",
+        'map keys must be string or an integral/bool scalar, got "bytes" — proto3 map keys can\'t be float, double, bytes, message, or enum',
+      );
+    }
     throw new ZodemError(`internal error: expected a Zod schema def with a string "type", got ${JSON.stringify(def)} — check the installed zod version`);
   }
   // biome-ignore lint/nursery/noUnsafeTypeAssertion: the one sanctioned crossing into Zod internals (zod.dev/library-authors). A downcast from the declared base `$ZodTypeDef` — already checked to have the shape it should — to the per-kind subtype Zod actually constructed; everything downstream is fully typed.
@@ -169,7 +177,8 @@ export const walkRegistry = (): WalkResult => {
   const ctx = new WalkerContext();
   const messages: IRMessage[] = [];
   for (const { fullName, schema } of getRegisteredMessages()) {
-    const def = defOf(schema);
+    const zodSchema = requireZodSchema(schema, fullName);
+    const def = defOf(zodSchema);
     if (def.type !== "object") {
       throw new ZodemError(`"${fullName}" was registered with zodem.message() but is not a z.object()`);
     }
@@ -653,7 +662,7 @@ const resolveConcreteTypeInner = (
   const { schema, def, optional, nullable, meta } = unwrapped;
   const warnings = [...unwrapped.warnings];
 
-  const regMeta = zodemRegistry.get(schema);
+  const regMeta = getIdentityMeta(schema);
   if (regMeta?.kind === "bytes") {
     return finalize({ kind: "scalar", name: "bytes" }, { optional, nullable, allowNullableWrapper, path, warnings, ctx });
   }
@@ -908,7 +917,7 @@ const processDiscriminatedUnion = (
       );
     }
 
-    const regMeta = zodemRegistry.get(option);
+    const regMeta = getIdentityMeta(option);
     let branchFullName: string;
     if (regMeta?.kind === "message") {
       branchFullName = regMeta.fullName;
@@ -942,8 +951,8 @@ const processDiscriminatedUnion = (
 const walkService = (def: ZodemServiceDef): IRService => {
   const methods: IRMethod[] = [];
   for (const [name, m] of Object.entries(def.methods)) {
-    const inputMeta = zodemRegistry.get(m.input);
-    const outputMeta = zodemRegistry.get(m.output);
+    const inputMeta = getIdentityMeta(m.input);
+    const outputMeta = getIdentityMeta(m.output);
     if (inputMeta?.kind !== "message") {
       throw new ZodemError(`${def.fullName}.${name}: input must be a zodem.message()`);
     }

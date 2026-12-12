@@ -32,14 +32,14 @@ const synced = (): IRMessage[] => {
 
 describe("codec: scalars and nesting round-trip", () => {
   it("round-trips the handoff §4 example shape", () => {
-    zodem.message("acme.user.v1.User", {
+    zodem.message("acme.user.v1.User", z.object({
       id: z.string(),
-      age: z.number().int().meta({ proto: "int32" }),
+      age: zodem.meta(z.number().int(), { proto: "int32" }),
       role: z.enum(["admin", "member"]),
       nickname: z.string().optional(),
       address: z.object({ city: z.string(), country: z.string() }),
       createdAt: z.date(),
-    });
+    }));
     const codecs = createCodecs(synced());
     const codec = codecs.get("acme.user.v1.User")!;
 
@@ -63,7 +63,7 @@ describe("codec: scalars and nesting round-trip", () => {
   });
 
   it("omits an absent optional field on decode rather than emitting undefined", () => {
-    zodem.message("acme.a.v1.A", { x: z.string().optional() });
+    zodem.message("acme.a.v1.A", z.object({ x: z.string().optional() }));
     const codec = createCodecs(synced()).get("acme.a.v1.A")!;
     const decoded = codec.decode({});
     expect("x" in decoded).toBe(false);
@@ -72,7 +72,7 @@ describe("codec: scalars and nesting round-trip", () => {
 
 describe("codec: nullable wrapper round-trip", () => {
   it("maps null <-> absent, and a real value <-> the plain scalar", () => {
-    zodem.message("acme.a.v1.A", { bio: z.string().nullable() });
+    zodem.message("acme.a.v1.A", z.object({ bio: z.string().nullable() }));
     const codec = createCodecs(synced()).get("acme.a.v1.A")!;
 
     expect(codec.encode({ bio: null })).toEqual({});
@@ -85,7 +85,7 @@ describe("codec: nullable wrapper round-trip", () => {
 
 describe("codec: repeated fields", () => {
   it("maps arrays element-wise", () => {
-    zodem.message("acme.a.v1.A", { tags: z.array(z.string()) });
+    zodem.message("acme.a.v1.A", z.object({ tags: z.array(z.string()) }));
     const codec = createCodecs(synced()).get("acme.a.v1.A")!;
     expect(codec.encode({ tags: ["a", "b"] })).toEqual({ tags: ["a", "b"] });
     expect(codec.decode({ tags: ["a", "b"] })).toEqual({ tags: ["a", "b"] });
@@ -96,7 +96,7 @@ describe("codec: discriminated union <-> oneof ADT", () => {
   it("round-trips through the protobuf-es {case, value} shape", () => {
     const Circle = z.object({ kind: z.literal("circle"), radius: z.number() });
     const Square = z.object({ kind: z.literal("square"), side: z.number() });
-    zodem.message("acme.a.v1.Container", { shape: z.discriminatedUnion("kind", [Circle, Square]) });
+    zodem.message("acme.a.v1.Container", z.object({ shape: z.discriminatedUnion("kind", [Circle, Square]) }));
     const codec = createCodecs(synced()).get("acme.a.v1.Container")!;
 
     const zodValue = { shape: { kind: "circle" as const, radius: 5 } };
@@ -109,7 +109,7 @@ describe("codec: discriminated union <-> oneof ADT", () => {
 
   it("omits the key when no case is set", () => {
     const Circle = z.object({ kind: z.literal("circle"), radius: z.number() });
-    zodem.message("acme.a.v1.Container", { shape: z.discriminatedUnion("kind", [Circle]) });
+    zodem.message("acme.a.v1.Container", z.object({ shape: z.discriminatedUnion("kind", [Circle]) }));
     const codec = createCodecs(synced()).get("acme.a.v1.Container")!;
     expect(codec.decode({})).toEqual({});
   });
@@ -117,7 +117,7 @@ describe("codec: discriminated union <-> oneof ADT", () => {
 
 describe("codec: maps", () => {
   it("round-trips a map<string, string>", () => {
-    zodem.message("acme.a.v1.A", { tags: z.record(z.string(), z.string()) });
+    zodem.message("acme.a.v1.A", z.object({ tags: z.record(z.string(), z.string()) }));
     const codec = createCodecs(synced()).get("acme.a.v1.A")!;
     const value = { tags: { en: "hello", ja: "こんにちは" } };
     expect(codec.encode(value)).toEqual({ tags: { en: "hello", ja: "こんにちは" } });
@@ -125,7 +125,7 @@ describe("codec: maps", () => {
   });
 
   it("runs the value codec per entry (map<string, enum>)", () => {
-    zodem.message("acme.a.v1.A", { rolesByUser: z.record(z.string(), z.enum(["admin", "member"])) });
+    zodem.message("acme.a.v1.A", z.object({ rolesByUser: z.record(z.string(), z.enum(["admin", "member"])) }));
     const codec = createCodecs(synced()).get("acme.a.v1.A")!;
     const value = { rolesByUser: { alice: "admin" as const, bob: "member" as const } };
     const proto = asRecord(codec.encode(value));
@@ -144,10 +144,10 @@ describe("codec: z.lazy() recursion", () => {
     // type that doesn't depend on inferring `Category`'s type, so `Category`
     // can in turn be inferred from `zodem.message()`'s return with no cast.
     const categoryRef: z.ZodType<CategoryShape> = z.lazy(() => Category);
-    const Category = zodem.message("acme.cat.v1.Category", {
+    const Category = zodem.message("acme.cat.v1.Category", z.object({
       name: z.string(),
       children: z.array(categoryRef),
-    });
+    }));
 
     const codec = createCodecs(synced()).get("acme.cat.v1.Category")!;
     // non-empty children is essential here: an empty array never actually
@@ -174,7 +174,7 @@ describe("codec: z.lazy() recursion", () => {
 
 describe("codec: synthesized list-wrapper messages (nested repeated/map values)", () => {
   it("round-trips array-of-array as a plain nested array, not a { values } object", () => {
-    zodem.message("acme.a.v1.A", { matrix: z.array(z.array(z.string())) });
+    zodem.message("acme.a.v1.A", z.object({ matrix: z.array(z.array(z.string())) }));
     const codec = createCodecs(synced()).get("acme.a.v1.A")!;
     const value = { matrix: [["a", "b"], ["c"]] };
 
@@ -186,7 +186,7 @@ describe("codec: synthesized list-wrapper messages (nested repeated/map values)"
   });
 
   it("round-trips a map value that's an array, as a plain array, not a { values } object", () => {
-    zodem.message("acme.a.v1.A", { groups: z.record(z.string(), z.array(z.string())) });
+    zodem.message("acme.a.v1.A", z.object({ groups: z.record(z.string(), z.array(z.string())) }));
     const codec = createCodecs(synced()).get("acme.a.v1.A")!;
     const value = { groups: { fruits: ["apple", "banana"], veggies: ["carrot"] } };
 
@@ -207,7 +207,7 @@ describe("codec: decode() accepts any object, no cast required", () => {
       city = "Kyoto";
       country = "JP";
     }
-    zodem.message("acme.a.v1.A", { city: z.string(), country: z.string() });
+    zodem.message("acme.a.v1.A", z.object({ city: z.string(), country: z.string() }));
     const codec = createCodecs(synced()).get("acme.a.v1.A")!;
     expect(codec.decode(new FakeProtoMessage())).toEqual({ city: "Kyoto", country: "JP" });
   });

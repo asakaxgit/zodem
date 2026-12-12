@@ -43,15 +43,18 @@ single Zod schema the source of truth for all three instead:
 import { z } from "zod";
 import { zodem } from "@zodem/core";
 
-export const User = zodem.message("acme.user.v1.User", {
-  id: z.string().uuid(),
-  email: z.string().email(),
-  age: z.number().int().min(0).max(150).meta({ proto: "int32" }),
-  role: z.enum(["admin", "member"]),
-  nickname: z.string().optional(),
-  address: z.object({ city: z.string(), country: z.string() }),
-  createdAt: z.date(),
-});
+export const User = zodem.message(
+  "acme.user.v1.User",
+  z.object({
+    id: z.string().uuid(),
+    email: z.string().email(),
+    age: zodem.meta(z.number().int().min(0).max(150), { proto: "int32" }),
+    role: z.enum(["admin", "member"]),
+    nickname: z.string().optional(),
+    address: z.object({ city: z.string(), country: z.string() }),
+    createdAt: z.date(),
+  }),
+);
 ```
 
 `zodem generate` turns that into:
@@ -84,9 +87,10 @@ message User {
 }
 ```
 
-`User` is still a completely normal `z.object()` — `User.parse(...)` / `.safeParse(...)` work
-exactly as before. `zodem.message()` just also registers the schema by its full protobuf name
-so the walker can resolve references to it.
+`User` is still a completely normal `z.object()` (a Standard Schema) — `User.parse(...)` /
+`validateWith(User, …)` work as before. `zodem.message()` registers that **same schema
+instance** by its full protobuf name so the walker can resolve references to it. Field metadata
+(`proto`, `field`, `llm`, …) attaches via `zodem.meta(schema, { … })` without cloning.
 
 ## Quickstart
 
@@ -222,10 +226,10 @@ Usage:
 | `z.lazy(() => Registered)` | self-reference | must resolve to a `zodem.message()` for stable identity |
 | `.optional()` | proto3 `optional` | |
 | `.nullable()` | `google.protobuf.*Value` wrapper | `null` and absent both decode to "not set" |
-| `.meta({ proto })` | override the inferred scalar | e.g. `"sint32"`, `"fixed64"` |
-| `.meta({ field })` | pin the wire field number | escape hatch for importing an existing `.proto` |
-| `.meta({ name })` | override a nested message/enum name | |
-| `.meta({ validate: false })` | suppress protovalidate rules for this field | overrides the `validate` config flag, see [Validation](#validation) |
+| `zodem.meta(schema, { proto })` | override the inferred scalar | e.g. `"sint32"`, `"fixed64"` |
+| `zodem.meta(schema, { field })` | pin the wire field number | escape hatch for importing an existing `.proto` |
+| `zodem.meta(schema, { name })` | override a nested message/enum name | |
+| `zodem.meta(schema, { validate: false })` | suppress protovalidate rules for this field | overrides the `validate` config flag, see [Validation](#validation) |
 
 `.nullable()` wraps every scalar that has a well-known wrapper type (`string`, `bool`,
 `int32`/`int64`, `uint32`/`uint64`, `float`/`double`, `bytes`) — `sint*`/`fixed*` have none and
@@ -441,10 +445,11 @@ toJsonSchema(CreateUserResponse);
 CreateUserResponse.parse(JSON.parse(llmResponseJson)); // validate what came back
 ```
 
-`.meta({ llm })` is the escape hatch for the LLM-facing shape specifically — `false` omits a
-field, `{ name }` renames it — independent of the wire/proto shape either way. Zodem's own
-`.meta({ proto, field, name, validate })` keys ride the same `z.globalRegistry` `.meta()` reads
-from; `@zodem/llm` strips them before returning, so they never leak into the tool schema.
+`zodem.meta(schema, { llm })` is the escape hatch for the LLM-facing shape specifically —
+`false` omits a field, `{ name }` renames it — independent of the wire/proto shape either way.
+`@zodem/llm` strips zodem metadata keys before returning JSON Schema, so they never leak into the
+tool schema. Runtime validation across vendors uses `validateWith` / `safeValidateWith` from
+`@zodem/core` (Standard Schema `~standard.validate`, sync or async).
 
 `toOpenAiTool` / `toAnthropicTool` / `toGeminiTool` wrap one method's input schema in each
 vendor's tool-call format, and `toolsForService(fullName, vendor)` does every method of a

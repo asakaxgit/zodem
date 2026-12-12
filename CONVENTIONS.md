@@ -105,10 +105,11 @@ the same pattern throughout:
 - **`packages/codec/src/codec.ts`**'s `decode` inputs and compiled steps use
   `unknown` where the runtime value may be a Message class; **outputs/encode
   inputs** use `object`, not `Record<string, unknown>`.
-- **`packages/core/src/registry.ts`**'s `readFieldMeta()` reads Zod's
-  `.meta()` registry (an open `{ [k: string]: unknown }` bag) by checking
-  each of zodem's own keys, not by asserting the whole blob into
-  `ZodemFieldMeta`.
+- **`packages/core/src/meta-store.ts`**'s `readFieldMeta()` reads zodem-owned
+  metadata from a `WeakMap` keyed by schema object identity (`zodem.meta()`
+  attaches field/proto/llm overrides without cloning the schema). Each key is
+  checked, not asserted into `ZodemFieldMeta`. Message/bytes identity uses the
+  same store (`getIdentityMeta()`), not Zod's `z.registry` / `z.globalRegistry`.
 - **`packages/codec/src/protobuf.ts`**'s `asInit()`/`createFrom()` are the
   single place a codec's plain-object output is asserted into protobuf-es's
   generated `MessageInitShape<Desc>`, so no caller needs `as never`.

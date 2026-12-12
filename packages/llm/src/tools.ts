@@ -1,12 +1,19 @@
 import type { z } from "zod";
-import { getRegisteredServices, ZodemError } from "@zodem/core";
+import { getRegisteredServices, isZodSchema, ZodemError, type StandardSchemaV1 } from "@zodem/core";
 import { toJsonSchema, type JsonSchema } from "./schema.js";
 
 export interface ToolInput {
   name: string;
   description?: string;
-  input: z.ZodType;
+  input: StandardSchemaV1;
 }
+
+const asZodInput = (schema: StandardSchemaV1): z.core.$ZodType => {
+  if (!isZodSchema(schema)) {
+    throw new ZodemError("tool input must be a Zod schema until @zodem/llm adds StandardJSONSchema support (Phase 2)");
+  }
+  return schema;
+};
 
 export interface OpenAiTool {
   type: "function";
@@ -47,12 +54,16 @@ const forceNoAdditionalPropertiesObject = (node: Record<string, unknown>): JsonS
 };
 
 export const toOpenAiTool = (tool: ToolInput): OpenAiTool => {
-  const parameters = forceNoAdditionalPropertiesObject(toJsonSchema(tool.input, { target: "draft-07" }));
+  const parameters = forceNoAdditionalPropertiesObject(toJsonSchema(asZodInput(tool.input), { target: "draft-07" }));
   return { type: "function", function: { name: tool.name, description: tool.description, parameters } };
 };
 
 export const toAnthropicTool = (tool: ToolInput): AnthropicTool => {
-  return { name: tool.name, description: tool.description, input_schema: toJsonSchema(tool.input, { target: "draft-07" }) };
+  return {
+    name: tool.name,
+    description: tool.description,
+    input_schema: toJsonSchema(asZodInput(tool.input), { target: "draft-07" }),
+  };
 };
 
 const hasRef = (node: unknown): boolean => {
@@ -73,7 +84,7 @@ const hasRef = (node: unknown): boolean => {
  * the walker.
  */
 export const toGeminiTool = (tool: ToolInput): GeminiTool => {
-  const parameters = toJsonSchema(tool.input, { target: "openapi-3.0" });
+  const parameters = toJsonSchema(asZodInput(tool.input), { target: "openapi-3.0" });
   if (hasRef(parameters)) {
     throw new ZodemError(
       `Gemini's function-declaration schema doesn't support $ref — "${tool.name}"'s input contains a recursive/self-referential type (e.g. via z.lazy()), which can't be inlined for Gemini specifically. Restructure the input to avoid the cycle, or target a different vendor.`,

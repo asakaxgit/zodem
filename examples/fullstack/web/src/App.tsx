@@ -2,8 +2,10 @@ import { useMemo, useState } from "react";
 import { createClient, ConnectError } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import { asInit } from "@zodem/codec";
-import type { z } from "zod";
+import { safeValidateWithSync, type StandardSchemaV1 } from "@zodem/core";
 import { zod, proto, codecs } from "@example/shared";
+
+type User = StandardSchemaV1.InferOutput<typeof zod.User>;
 
 const transport = createConnectTransport({ baseUrl: "/" });
 const client = createClient(proto.UserService, transport);
@@ -51,14 +53,24 @@ const toCandidate = (form: FormState): unknown => {
 
 export const App = () => {
   const [form, setForm] = useState<FormState>(initialForm);
-  const [result, setResult] = useState<z.infer<typeof zod.User> | null>(null);
+  const [result, setResult] = useState<User | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   // Client-side validation with the exact same schema the server uses —
   // this is the guarantee the example exists to demonstrate.
-  const validation = useMemo(() => zod.CreateUserRequest.safeParse(toCandidate(form)), [form]);
-  const fieldErrors = validation.success ? {} : validation.error.flatten().fieldErrors;
+  const validation = useMemo(() => safeValidateWithSync(zod.CreateUserRequest, toCandidate(form)), [form]);
+  const fieldErrors = useMemo((): Record<string, string[] | undefined> => {
+    if (validation.success) return {};
+    const errors: Record<string, string[]> = {};
+    for (const issue of validation.issues) {
+      const head = issue.path[0];
+      if (typeof head !== "string") continue;
+      errors[head] ??= [];
+      errors[head].push(issue.message);
+    }
+    return errors;
+  }, [validation]);
 
   const update = <K extends keyof FormState>(key: K, value: FormState[K]): void => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -75,7 +87,10 @@ export const App = () => {
       const initObject = requestCodec.encode(validation.data);
       const response = await client.createUser(asInit(proto.CreateUserRequestSchema, initObject));
       if (response.user) {
-        setResult(zod.User.parse(userCodec.decode(response.user)));
+        {
+          const decoded = safeValidateWithSync(zod.User, userCodec.decode(response.user));
+          if (decoded.success) setResult(decoded.data);
+        }
         setForm(initialForm);
       }
     } catch (err) {
@@ -89,7 +104,7 @@ export const App = () => {
     <main style={{ maxWidth: 480, margin: "2rem auto", fontFamily: "system-ui, sans-serif" }}>
       <h1>zodem fullstack example</h1>
       <p>
-        One Zod schema (<code>CreateUserRequest</code>) validates this form <em>and</em> the server's Connect
+        One Standard Schema (<code>CreateUserRequest</code>) validates this form <em>and</em> the server's Connect
         handler. The request goes over the real Connect/protobuf wire protocol.
       </p>
 

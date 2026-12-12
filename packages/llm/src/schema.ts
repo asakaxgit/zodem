@@ -87,12 +87,11 @@ const stripZodemKeysObject = (node: Record<string, unknown>): JsonSchema => {
  * more limited for zero benefit.
  *
  * Handles two things `z.toJSONSchema` doesn't do on its own:
- * `.meta({ llm })` field renaming/omission, and stripping zodem's own
- * `.meta({ proto, field, name, validate })` keys — which ride the same
- * `z.globalRegistry` `.meta()` reads from, and which `z.toJSONSchema` merges
- * into its output with no filtering (verified against Zod 4.6.5's source).
+ * `.meta({ llm })` field renaming/omission (via `zodem.meta()` / `readFieldMeta`),
+ * and stripping any zodem metadata keys that `z.toJSONSchema` still merges into
+ * its output with no filtering (verified against Zod 4.6.5's source).
  */
-export const toJsonSchema = (schema: z.ZodType, opts?: ToJsonSchemaOptions): JsonSchema => {
+export const toJsonSchema = (schema: z.core.$ZodType, opts?: ToJsonSchemaOptions): JsonSchema => {
   const shaped = applyLlmMeta(schema);
   const raw = z.toJSONSchema(shaped, { target: opts?.target ?? "draft-2020-12" });
   return stripZodemKeysObject(raw);
