@@ -4,7 +4,7 @@ import * as v from "valibot";
 import { z } from "zod";
 import { introspectorFor } from "../src/adapters/dispatch.js";
 import type { IRMessage } from "../src/ir.js";
-import { resetRegistry, zodem, walkRegistry } from "../src/index.js";
+import { resetDefaultWalkRegistryOptions, resetRegistry, resetWalkIntrospection, walkRegistry, zodem } from "../src/index.js";
 
 /** ArkType accepts multi-bound defs at runtime; `type()`'s compile-time literal union is narrower. */
 // biome-ignore lint/nursery/noUnsafeTypeAssertion: test-only bridge to ArkType defs rejected by literal typing.
@@ -12,6 +12,8 @@ const arkDef = (def: string) => def as never;
 
 beforeEach(() => {
   resetRegistry();
+  resetDefaultWalkRegistryOptions();
+  resetWalkIntrospection();
 });
 
 const normalizeMessages = (messages: IRMessage[]): IRMessage[] => {

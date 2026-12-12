@@ -2,6 +2,8 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { createJiti } from "jiti";
 
+import type { JsonSchemaFallbackOptions } from "@zodem/core";
+
 export interface ZodemConfig {
   /** glob patterns (relative to the config file) for modules that call zodem.message() / zodem.service() */
   entry: string[];
@@ -11,6 +13,11 @@ export interface ZodemConfig {
   lockfile: string;
   /** emit protovalidate (buf.validate) field options from Zod checks. Default false — existing output stays byte-identical unless opted in. */
   validate?: boolean;
+  /**
+   * Opt-in Standard JSON Schema fallback for vendors that expose `~standard.jsonSchema`
+   * but have no dedicated walker adapter. Default off — Zod/Valibot/ArkType adapters are unchanged.
+   */
+  jsonSchemaFallback?: boolean | JsonSchemaFallbackOptions;
 }
 
 export const defineConfig = (config: ZodemConfig): ZodemConfig => {

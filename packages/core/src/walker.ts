@@ -23,10 +23,12 @@ import {
   type ZodemServiceDef,
 } from "./registry.js";
 import { camelToSnake, pascalCase, upperSnake } from "./naming.js";
-import { introspectorFor } from "./adapters/dispatch.js";
+import { configureWalkIntrospection, introspectorFor } from "./adapters/dispatch.js";
+import { JSON_SCHEMA_FALLBACK_VENDOR, isJsonSchemaBytesNode, jsonSchemaViewFromIdentity } from "./adapters/json-schema/boundary.js";
 import { zodIntrospector } from "./adapters/zod/introspector.js";
 import type { DefStringFormat, SchemaIntrospector, WalkKind } from "./adapters/types.js";
 import { isZodemSchema, schemaIdentity } from "./schema.js";
+import { mergeWalkRegistryOptions, type WalkRegistryOptions } from "./walker-config.js";
 
 const vendorSchema = (field: StandardSchemaV1): StandardSchemaV1 => (isZodemSchema(field) ? field.vendor : field);
 
@@ -44,9 +46,18 @@ export class WalkerContext {
   enumCache = new Map<object, IREnum>();
   /** lazy wrappers currently being unwrapped, keyed by the lazy schema itself (stable identity) */
   visitingLazy = new Set<object>();
+  /** When true, JSON Schema fallback fidelity warnings become errors. */
+  strictJsonSchema: boolean = false;
 
   addImport(path: string): void {
     this.imports.add(path);
+  }
+
+  noteJsonSchemaFidelity(intro: SchemaIntrospector, path: string, warnings: string[], detail: string): void {
+    if (intro.vendor !== JSON_SCHEMA_FALLBACK_VENDOR) return;
+    const full = `${path}: ${detail}`;
+    warnings.push(full);
+    if (this.strictJsonSchema) throw new ZodemError(full);
   }
 }
 
@@ -56,8 +67,11 @@ export interface WalkResult {
   imports: Set<string>;
 }
 
-export const walkRegistry = (): WalkResult => {
+export const walkRegistry = (options?: WalkRegistryOptions): WalkResult => {
+  const resolved = mergeWalkRegistryOptions(options);
+  configureWalkIntrospection(options);
   const ctx = new WalkerContext();
+  ctx.strictJsonSchema = resolved.jsonSchemaFallback?.strict === true;
   const messages: IRMessage[] = [];
   for (const { fullName, schema } of getRegisteredMessages()) {
     const intro = introspectorFor(schema.vendor);
@@ -177,9 +191,13 @@ const unwrap = (schema: StandardSchemaV1, ctx: WalkerContext, path = "<field>"):
 const NUMBER_FORMAT_TO_SCALAR: Record<string, ScalarName> = {
   safeint: "int32",
   int32: "int32",
+  int64: "int64",
   uint32: "uint32",
+  uint64: "uint64",
   float32: "float",
   float64: "double",
+  float: "float",
+  double: "double",
 };
 
 const BIGINT_FORMAT_TO_SCALAR: Record<string, ScalarName> = {
@@ -212,12 +230,28 @@ const resolveNumberScalar = (
   meta: ZodemFieldMeta,
   path: string,
   warnings: string[],
+  ctx: WalkerContext,
 ): ScalarName => {
   if (meta.proto) return meta.proto;
   const format =
     intro.defNumberFormat(identity) ??
     intro.checks(identity).find((c) => c.kind === "number_format")?.format;
-  const scalar = format && NUMBER_FORMAT_TO_SCALAR[format] ? NUMBER_FORMAT_TO_SCALAR[format] : "double";
+  let scalar = format && NUMBER_FORMAT_TO_SCALAR[format] ? NUMBER_FORMAT_TO_SCALAR[format] : "double";
+  if (intro.vendor === JSON_SCHEMA_FALLBACK_VENDOR && !meta.proto && !format) {
+    const view = jsonSchemaViewFromIdentity(identity);
+    const typeField = view.node.type;
+    const isInteger = typeField === "integer" || (Array.isArray(typeField) && typeField.includes("integer"));
+    scalar = isInteger ? "int32" : "double";
+    ctx.noteJsonSchemaFidelity(
+      intro,
+      path,
+      warnings,
+      `JSON Schema ${isInteger ? "integer" : "number"} without a format hint defaults to wire type "${scalar}"; set format (int32, int64, …) or .meta({ proto }) to override`,
+    );
+  } else if (intro.vendor === JSON_SCHEMA_FALLBACK_VENDOR && format && !NUMBER_FORMAT_TO_SCALAR[format]) {
+    ctx.noteJsonSchemaFidelity(intro, path, warnings, `unrecognized JSON Schema numeric format "${format}"; defaulting to "double"`);
+    scalar = "double";
+  }
   if (scalar === "int32") {
     const { min, max } = scanNumericBoundsFromChecks(intro, identity);
     if (min === undefined && max === undefined) {
@@ -684,12 +718,33 @@ const resolveConcreteTypeInner = (
         { optional, nullable, allowNullableWrapper, path, warnings, ctx },
       );
     case "date":
+      ctx.noteJsonSchemaFidelity(
+        intro,
+        path,
+        warnings,
+        'JSON Schema format "date-time" maps to google.protobuf.Timestamp (wire encoding cannot distinguish Date instances from ISO-8601 strings)',
+      );
       ctx.addImport("google/protobuf/timestamp.proto");
       return finalize(
         { kind: "wkt", fullName: "google.protobuf.Timestamp" },
         { optional, nullable, allowNullableWrapper, path, warnings, ctx },
       );
     case "string": {
+      if (intro.vendor === JSON_SCHEMA_FALLBACK_VENDOR) {
+        const view = jsonSchemaViewFromIdentity(identity);
+        if (isJsonSchemaBytesNode(view.node)) {
+          ctx.noteJsonSchemaFidelity(
+            intro,
+            path,
+            warnings,
+            "JSON Schema bytes (contentEncoding: base64) maps to proto bytes; use zodem.bytes() on the vendor schema when possible for a stable identity",
+          );
+          return finalize(
+            { kind: "scalar", name: meta.proto ?? "bytes" },
+            { optional, nullable, allowNullableWrapper, path, warnings, ctx },
+          );
+        }
+      }
       const scalar = meta.proto ?? "string";
       const rules = meta.validate === false ? undefined : collectRules(intro, identity, scalar);
       return finalize({ kind: "scalar", name: scalar }, { optional, nullable, allowNullableWrapper, path, warnings, ctx, rules });
@@ -700,7 +755,7 @@ const resolveConcreteTypeInner = (
         { optional, nullable, allowNullableWrapper, path, warnings, ctx },
       );
     case "number": {
-      const scalar = resolveNumberScalar(intro, identity, meta, path, warnings);
+      const scalar = resolveNumberScalar(intro, identity, meta, path, warnings, ctx);
       const rules = meta.validate === false ? undefined : collectRules(intro, identity, scalar);
       return finalize({ kind: "scalar", name: scalar }, { optional, nullable, allowNullableWrapper, path, warnings, ctx, rules });
     }

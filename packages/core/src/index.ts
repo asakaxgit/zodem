@@ -27,6 +27,19 @@ export type * from "./ir.js";
 export { walkRegistry, walkObjectIntoMessage, WalkerContext } from "./walker.js";
 export type { WalkResult } from "./walker.js";
 export {
+  setDefaultWalkRegistryOptions,
+  resetDefaultWalkRegistryOptions,
+  mergeWalkRegistryOptions,
+} from "./walker-config.js";
+export type {
+  WalkRegistryOptions,
+  JsonSchemaFallbackOptions,
+  JsonSchemaFallbackTarget,
+  WalkerDiagnostic,
+  WalkerDiagnosticCode,
+} from "./walker-config.js";
+export { resetWalkIntrospection } from "./adapters/dispatch.js";
+export {
   emptyLock,
   serializeLock,
   parseLock,

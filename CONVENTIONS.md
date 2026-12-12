@@ -278,6 +278,13 @@ helpers, predicates). **Do not add new `as` / `biome-ignore` sites outside those
 adapter boundaries** to make a refactor compile; widen/narrow the adapter's
 public signature instead so every caller stays cast-free.
 
+The opt-in JSON Schema fallback (`packages/core/src/adapters/json-schema/`) is
+another adapter: it materializes `~standard.jsonSchema.output({ target })` into
+`JsonSchemaView` identities and implements `SchemaIntrospector` without exposing
+raw JSON Schema on public APIs. `walker.ts` may call `jsonSchemaViewFromIdentity`
+and `isJsonSchemaBytesNode` for format safety, but all `$ref`/`$defs` resolution
+stays inside the adapter tree.
+
 ## Branches, commits, and PRs
 
 Use descriptive branch names (`chore/…`, `feat/…`, `fix/…`). Do **not** prefix

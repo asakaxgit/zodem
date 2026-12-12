@@ -117,7 +117,35 @@ flowchart LR
     C --> Codec["encode() / decode()<br/>at runtime"]
 ```
 
-walkerのベンダーアダプター（Zod、Valibot、ArkType）だけが各ライブラリの内部実装に触れます。Zodは引き続きZod 4の公認library-author APIである`_zod.def`を読み取ります。それより下流 — ロックファイルの同期、`.proto`エミッタ、コーデック — は同じIRの上で動きます。未対応ベンダーはPhase 4のStandard JSON Schemaフォールバック（[#21](https://github.com/asakaxgit/zodem/issues/21)）を指す明確なエラーになります。
+walkerのベンダーアダプター（Zod、Valibot、ArkType）だけが各ライブラリの内部実装に触れます。Zodは引き続きZod 4の公認library-author APIである`_zod.def`を読み取ります。それより下流 — ロックファイルの同期、`.proto`エミッタ、コーデック — は同じIRの上で動きます。未対応ベンダーは、オプトインするまでPhase 4のStandard JSON Schemaフォールバック（[#21](https://github.com/asakaxgit/zodem/issues/21)）を有効化する方法を案内するエラーになります。
+
+### オプトインのStandard JSON Schemaフォールバック（Phase 4）
+
+Zod/Valibot/ArkType以外で[`StandardJSONSchemaV1`](https://github.com/standard-schema/standard-schema)を実装しているライブラリ向けに、protobuf walkerは`vendor["~standard"].jsonSchema.output({ target: "draft-2020-12" })`をネイティブアダプターの代わりに（任意で）辿れます。**デフォルトはオフ**で、既存のZod/Valibot/ArkType出力は変わりません。
+
+```ts
+// zodem.config.ts
+export default {
+  entry: ["src/schemas/**/*.ts"],
+  outDir: "proto",
+  lockfile: "zodem.lock.json",
+  jsonSchemaFallback: true,
+};
+```
+
+プログラムからは`walkRegistry({ jsonSchemaFallback: { target: "draft-2020-12", strict: false } })`、または`zodem.config.ts`の`jsonSchemaFallback`を使います。
+
+**ターゲット:** 既定は`draft-2020-12`。ベンダーが拒否した場合は一度だけ`draft-07`を試します。
+
+**数値:** `integer`→`int32`、`number`→`double`が既定です。`format`（`int32`/`int64`/`uint32`/`uint64`/`float`/`double`）またはフィールドの`.meta({ proto })`で上書きできます。あいまいな数値は警告（`strict: true`ならエラー）になります。
+
+**時刻・バイナリ:** `format: "date-time"`は`google.protobuf.Timestamp`（ISO-8601文字列と`Date`はワイヤー上区別不可）。バイナリは`contentEncoding: "base64"`または`zodem.bytes()`で検出します。
+
+**メッセージ同一性:** `$ref`/`$defs`とインラインオブジェクトで安定したネスト名を生成します。`zodem.message()`登録は推論より優先されます。
+
+**ロックファイル:** 型キーは決定的です。アダプターとフォールバックの切り替えでワイヤー型が黙って書き換わらないよう、非互換は従来どおりbreaking-changeになります。
+
+**制限:** 素の`oneOf`/`anyOf`、交差、タプルなどは未対応または劣化します。JSON Schema制約のprotovalidateへの写像はベストエフォートで、写像できないキーワードは警告付きで落ちます。
 
 ## 安定したワイヤー番号を保証する
 
