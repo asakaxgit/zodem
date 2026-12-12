@@ -30,7 +30,7 @@ export const isZodSchema = (schema: StandardSchemaV1): schema is AnyZodSchema & 
 export const requireZodSchema = (schema: StandardSchemaV1, context: string): AnyZodSchema => {
   if (!isZodSchema(schema)) {
     throw new ZodemError(
-      `"${context}" must use a Zod object schema until the multi-vendor walker lands (Phase 3); pass zodem.schema(z.object({ ... })) to zodem.message()`,
+      `"${context}" must use a Zod schema here; use z.lazy(() => zodem.message(...).vendor) with requireZodSchema() for self-referential Zod shapes`,
     );
   }
   return schema;
