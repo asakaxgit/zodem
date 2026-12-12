@@ -1,4 +1,3 @@
-import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { beforeEach, describe, expect, it } from "vitest";
 import { type } from "arktype";
 import { array, object, optional, string } from "valibot";
@@ -69,18 +68,16 @@ describe("toJsonSchema: Valibot", () => {
 
 describe("toJsonSchema: ArkType 3", () => {
   it("matches snapshot for objects, nesting, arrays, optional, and llm meta", () => {
-    const Full = zodem.schema(
-      type({
-        id: "string",
-        profile: { bio: "string?" },
-        tags: "string[]",
-        displayName: "string",
-        secret: "string",
-      }),
-    );
-    const arkRoot = Full.vendor as unknown as { get: (key: string) => StandardSchemaV1 };
-    zodem.schema(arkRoot.get("displayName")).meta({ llm: { name: "display_name" } });
-    zodem.schema(arkRoot.get("secret")).meta({ llm: false });
+    const FullArk = type({
+      id: "string",
+      profile: { bio: "string?" },
+      tags: "string[]",
+      displayName: "string",
+      secret: "string",
+    });
+    zodem.schema(FullArk.get("displayName")).meta({ llm: { name: "display_name" } });
+    zodem.schema(FullArk.get("secret")).meta({ llm: false });
+    const Full = zodem.schema(FullArk);
     expect(stripSchemaUri(toJsonSchema(Full, { target: "draft-07" }))).toMatchSnapshot();
   });
 });
