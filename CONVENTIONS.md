@@ -84,15 +84,14 @@ runtime check can narrow the gap even a little, add it immediately before
 the cast rather than jumping straight to the ignore — four of the six below
 do this: a malformed value now fails loudly, right at the boundary, instead
 of surfacing as a confusing crash somewhere downstream (or, worse, silently
-producing wrong output). As of this writing there are six sites, and that's
-the complete list — if you find yourself needing a seventh, look hard for a
-boundary fix first (most casts turn out to be one):
+producing wrong output). As of this writing there are five production sites (plus one deliberate test
+harness), and that's the complete list — if you find yourself needing another,
+look hard for a boundary fix first (most casts turn out to be one):
 
 | Site | Validated before the cast | Why the cast itself is still needed |
 |---|---|---|
 | `packages/core/src/walker.ts:100` (`defOf`) | `def.type` is checked to be a `string` (throws a clear `ZodemError` naming the actual value otherwise). | The remaining crossing into Zod's `_zod.def`, the sanctioned library-author API (zod.dev/library-authors) — narrowing which *specific* def shape it is isn't on the public `z.ZodType` surface. |
 | `packages/core/src/walker.ts:144` (`checkDefsOf`) | Same check, `cdef.check` is a `string`. | Same boundary, check side. |
-| `packages/core/src/lock.ts:447` (inside `validateLock`) | `messages`/`enums` are objects; each entry is an object; each entry's `fields`/`values`/`reserved` are checked structurally (right type, right shape) before any of them is read — see `validateFieldsMap`/`validateReservedList`/`validateValuesMap` just above it. | The one remaining crossing this assertion function makes, narrowing the now-validated shape to the nominal `LockFile` type it's proven to match. |
 | `packages/codec/src/protobuf.ts:27` (`asInit`) | Every key in `value` is checked against the schema's real field and oneof-group names (`schema.field`, `schema.oneofs`), catching a naming-derivation mismatch between the codec and protobuf-es before it would otherwise be silently dropped by `create()`. | Each field's *value* still can't be checked without re-deriving protobuf-es's own per-field-type validation — `create()` does that part. |
 | `packages/core/test/walker.test.ts:231` | Not applicable — the test's whole point is to construct deliberately invalid input. | Bypasses `z.record()`'s own compile-time key-type constraint on purpose, to prove the *walker* also rejects the same input at runtime. |
 | `examples/fullstack/shared/src/codecs.ts:14` | Deliberately **not** validated — see below. | A JSON import's inferred type is already a structural guess, not a checked one. |
@@ -119,14 +118,113 @@ doesn't itself narrow the indexed-access expression). Prefer `!` over a cast
 in exactly that situation — it asserts precisely the one thing that isn't
 proven (possible `undefined`), not a whole different type.
 
+## Arrow *expressions*, not `function` expressions
+
+`complexity.useArrowFunction` complements
+`nursery.useConsistentFunctionStyle`: the nursery rule bans module-level
+`function foo() {}` declarations in favor of `const foo = () => {}`; this one
+bans the same shape when it appears as an expression (`(function () {})`,
+callbacks written with the `function` keyword). Class methods and the rare
+generator/assertion shapes called out above stay on `function` where
+TypeScript requires it.
+
+## `import type` / `export type`
+
+`style.useImportType` and `style.useExportType` enforce type-only imports and
+re-exports. This matches `verbatimModuleSyntax` in `tsconfig.base.json` — a
+value import of something that erases at compile time is both a tsc error and a
+lint error.
+
+## No explicit `any`
+
+`suspicious.noExplicitAny` rejects `any` in annotations. The one exception is
+a test that deliberately constructs an un-typeable self-referential `z.lazy()`
+to prove the walker fails loudly (`packages/core/test/walker.test.ts` — see
+the `biome-ignore` there). Fix real `any` by widening/narrowing at the
+boundary with a predicate or union, not by sprinkling `any` at call sites.
+
+## Unused bindings
+
+`correctness.noUnusedImports`, `correctness.noUnusedVariables`, and
+`correctness.noUnusedFunctionParameters` keep dead code and drifted signatures
+visible. Prefix intentionally unused parameters with `_` when an API shape
+requires a name you don't read.
+
+## Small style rules (high signal, low ceremony)
+
+| Rule | What it catches |
+|---|---|
+| `style.noParameterAssign` | Reassigning parameters — use a `const` local instead. |
+| `style.useConst` | `let` that is never reassigned. |
+| `style.useReadonlyClassProperties` | Class fields that are only assigned in the constructor. |
+| `style.useCollapsedElseIf` | `else { if (...) {` chains that should be `else if`. |
+| `style.useDefaultSwitchClause` | Switches with no `default` — pair with `const _exhaustive: never = x` inside `default` so `nursery.useExhaustiveSwitchCases` still proves exhaustiveness at compile time (see `typeKey()` in `packages/core/src/lock.ts`). |
+| `complexity.noForEach` | `.forEach()` — prefer `for...of` so control flow stays obvious. |
+
+## `Array#sort` always gets a comparator
+
+`suspicious.useArraySortCompare` (type-aware) rejects `.sort()` with no
+compare function — the default UTF-16 string sort is almost never what you
+want for numbers *or* for protobuf reserved names you plan to emit. Pass an
+explicit comparator (`(a, b) => a - b`, `(a, b) => a.localeCompare(b)`, …).
+
 ## Type-aware rules need the `types` domain
 
 `noFloatingPromises`, `noMisusedPromises`, `useAwaitThenable`,
-`noMisleadingReturnType`, and `noUselessTypeConversion` all require Biome's
-type-inference engine, turned on via `linter.domains.types` in `biome.json`.
-This is set to `"recommended"`, not `"all"` — `"all"` also silently enables
-`suspicious/noUnnecessaryConditions` and `suspicious/useArraySortCompare`,
-neither of which is otherwise configured. If you add another type-aware rule,
-confirm it actually fires (test it against a deliberately-bad snippet) rather
-than assuming listing it under `nursery` is enough — without the domain
-enabled, these rules are silent no-ops.
+`noMisleadingReturnType`, `noUselessTypeConversion`,
+`suspicious.noUnnecessaryConditions`, and `suspicious.useArraySortCompare` all
+require Biome's type-inference engine, turned on via `linter.domains.types` in
+`biome.json`. This is set to `"recommended"` (same set `"all"` would turn on for
+those two suspicious rules, but without pulling in every other `"all"` rule).
+If you add another type-aware rule, confirm it actually fires (test it against a
+deliberately-bad snippet) rather than assuming listing it under `rules` is
+enough — without the domain enabled, these rules are silent no-ops.
+
+When `noUnnecessaryConditions` disagrees with `noUncheckedIndexedAccess` — it
+fires on defensive `?.` where the type checker already knows the receiver is
+defined — prefer the non-null assertion `!` on that one access (see
+`packages/llm/test/schema.test.ts`) rather than optional chaining that lies
+about uncertainty or a cast that widens the type.
+
+## Formatter and organize-imports assist stay off
+
+`formatter.enabled` and `assist.enabled` are both `false` in `biome.json`.
+Turning the formatter on would reformat the entire repo for whitespace/style
+with no semantic benefit; this project lint-onlys. Organize-imports via assist
+would create large noisy diffs across packages that already import consistently
+by hand and are guarded by `useImportType` / `verbatimModuleSyntax` instead.
+
+## Stricter TypeScript defaults
+
+`tsconfig.base.json` (extended by package configs and `tsconfig.test.json`)
+enables, on top of `strict` and `noUncheckedIndexedAccess`:
+
+| Flag | Why |
+|---|---|
+| `noImplicitOverride` | Subclass methods that override must say `override`. |
+| `noFallthroughCasesInSwitch` | `switch` cases must `break`/`return`/`throw` — pairs with `useDefaultSwitchClause`. |
+| `noUnusedLocals` / `noUnusedParameters` | Mirrors the Biome unused-* rules at compile time. |
+
+`exactOptionalPropertyTypes` is **not** enabled: most Zod/protobuf-shaped objects
+in this codebase use optional keys with "missing" and "present but undefined" used
+interchangeably at runtime; turning the flag on would force widespread
+`| undefined` annotations and casts without catching real bugs today.
+
+## Multi-vendor adapters (`@standard-schema/spec` work)
+
+Upcoming phases add several schema vendors behind one zodem surface. Keep each
+vendor's unsafe crossings **inside that vendor's adapter module** — one or a
+few single-purpose boundary functions per direction (vendor → IR, IR → vendor
+tooling), each documented like the six cast sites above. Callers in `core`,
+`walker`, `codec`, and `cli` talk only in zodem's own types (`IR*`, registry
+helpers, predicates). **Do not add new `as` / `biome-ignore` sites outside those
+adapter boundaries** to make a refactor compile; widen/narrow the adapter's
+public signature instead so every caller stays cast-free.
+
+## Branches, commits, and PRs
+
+Use descriptive branch names (`chore/…`, `feat/…`, `fix/…`). Do **not** prefix
+branches with `agent-` (reserved for automation experiments). Keep commits
+small and focused — config/rules, mechanical fixes, and docs are separate
+commits when that keeps review readable (see git history and
+[CONTRIBUTING.md](CONTRIBUTING.md)).
