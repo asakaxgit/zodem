@@ -1,14 +1,14 @@
 import type { IREnum, IRField, IRMessage, IRReserved, IRRuleSet, IRRuleValue, IRService, IRType, WellKnownTypeName } from "@zodem/core";
 import { upperSnake } from "@zodem/core";
 
-export type EmitFileInput = {
+export interface EmitFileInput {
   package: string;
   messages: IRMessage[];
   services: IRService[];
   imports: Iterable<string>;
   /** Render protovalidate (buf.validate) field options from IRField.rules. Default false — existing output stays byte-identical unless opted in. */
   validate?: boolean;
-};
+}
 
 const shortName = (fullName: string): string => {
   return fullName.split(".").pop()!;
@@ -29,13 +29,17 @@ const typeNameFor = (type: IRType, packageName: string): string => {
       return type.fullName;
     case "map":
       return `map<${type.key}, ${typeNameFor(type.value, packageName)}>`;
+    default: {
+      const _exhaustive: never = type;
+      throw new Error(`unexpected IRType (exhaustiveness): ${String(_exhaustive)}`);
+    }
   }
 };
 
 const emitReserved = (reserved: IRReserved[], indent: string): string[] => {
   if (reserved.length === 0) return [];
   const numbers = [...reserved].map((r) => r.number).sort((a, b) => a - b);
-  const names = [...reserved].map((r) => r.name).sort();
+  const names = [...reserved].map((r) => r.name).sort((a, b) => a.localeCompare(b));
   const lines: string[] = [];
   if (numbers.length > 0) lines.push(`${indent}reserved ${numbers.join(", ")};`);
   if (names.length > 0) lines.push(`${indent}reserved ${names.map((n) => JSON.stringify(n)).join(", ")};`);
@@ -182,7 +186,7 @@ export const outputPathFor = (packageName: string): string => {
   return `${segments.join("/")}/${fileBase}.proto`;
 };
 
-const WKT_IMPORT: Partial<Record<WellKnownTypeName, string>> = {
+const WKT_IMPORT = {
   "google.protobuf.Timestamp": "google/protobuf/timestamp.proto",
   "google.protobuf.Value": "google/protobuf/struct.proto",
   "google.protobuf.Struct": "google/protobuf/struct.proto",
@@ -195,7 +199,7 @@ const WKT_IMPORT: Partial<Record<WellKnownTypeName, string>> = {
   "google.protobuf.BoolValue": "google/protobuf/wrappers.proto",
   "google.protobuf.StringValue": "google/protobuf/wrappers.proto",
   "google.protobuf.BytesValue": "google/protobuf/wrappers.proto",
-};
+} satisfies Partial<Record<WellKnownTypeName, string>>;
 
 const collectTypeImports = (
   type: IRType,
@@ -220,6 +224,10 @@ const collectTypeImports = (
     case "map":
       collectTypeImports(type.value, selfPackage, typeOwnerPackage, out);
       return;
+    default: {
+      const _exhaustive: never = type;
+      throw new Error(`unexpected IRType (exhaustiveness): ${String(_exhaustive)}`);
+    }
   }
 };
 

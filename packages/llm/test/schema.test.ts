@@ -19,10 +19,10 @@ describe("toJsonSchema: plain conversion", () => {
     const schema = toJsonSchema(User);
     expect(schema.type).toBe("object");
     const userProps = props(schema);
-    expect(userProps.id?.type).toBe("string");
-    expect(userProps.role?.enum).toEqual(["admin", "member"]);
-    expect(userProps.tags?.type).toBe("array");
-    expect(userProps.address?.type).toBe("object");
+    expect(userProps.id!.type).toBe("string");
+    expect(userProps.role!.enum).toEqual(["admin", "member"]);
+    expect(userProps.tags!.type).toBe("array");
+    expect(userProps.address!.type).toBe("object");
   });
 
   it("supports union/tuple/intersection — constructs the walker/IR rejects outright", () => {
@@ -32,8 +32,8 @@ describe("toJsonSchema: plain conversion", () => {
     });
     const result = toJsonSchema(schema);
     const resultProps = props(result);
-    expect(resultProps.shapeOrSize?.type).toEqual(["string", "number"]);
-    expect(resultProps.pair?.type).toBe("array");
+    expect(resultProps.shapeOrSize!.type).toEqual(["string", "number"]);
+    expect(resultProps.pair!.type).toBe("array");
   });
 
   it("does not leak zodem's own .meta() keys (proto/field/name/validate) into the output", () => {
@@ -88,7 +88,7 @@ describe("toJsonSchema: plain conversion", () => {
       .describe("A user account");
     const schema = toJsonSchema(User);
     expect(schema.description).toBe("A user account");
-    expect(props(schema).email?.description).toBe("The user's email address");
+    expect(props(schema).email!.description).toBe("The user's email address");
   });
 
   it("the `target` option changes the emitted dialect", () => {

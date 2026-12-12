@@ -1,5 +1,8 @@
 # Contributing
 
+AI coding agents should read **[AGENTS.md](AGENTS.md)** first (architecture gate,
+tooling pointers, and PR discipline).
+
 ## Setup
 
 ```bash
@@ -37,18 +40,23 @@ something passes for you but fails in CI.
 Enforced by Biome, and `pnpm lint` is part of CI — but knowing *why* a rule
 is set the way it is will save you from re-deriving it under review. See
 **[CONVENTIONS.md](CONVENTIONS.md)** for the reasoning, with a concrete
-example from the codebase for each: `type` over `interface`, arrow functions
+example from the codebase for each: `interface` vs `type`, arrow functions
 over declarations (and the one TypeScript gotcha that trips up), the
 project's "fix the type at the boundary, don't cast past it" policy for type
-assertions (with the complete list of the six places a cast is genuinely
-unavoidable), why `noNonNullAssertion` is off, and a gotcha around the
-type-aware lint rules needing Biome's `types` domain explicitly enabled.
+assertions (with the complete list of the five production places a cast is
+genuinely unavoidable), why `noNonNullAssertion` is off, the expanded Biome/TS
+strictness table, multi-vendor adapter boundary guidance, and how the
+type-aware lint rules interact with Biome's `types` domain.
 
 ## Pull requests
 
+- Branch from `main` with a **descriptive** name (`chore/tighten-lint`,
+  `feat/standard-schema-zod-adapter`, …). Do not use an `agent-` prefix on
+  branch names.
 - Keep commits small and focused on one change each — see the git history
   for the granularity this project uses (a mechanical rename/reformat stays
-  separate from the semantic change it enables).
+  separate from the semantic change it enables). Commit messages are in
+  English.
 - CI (`.github/workflows/ci.yml`) runs the full sequence in the table above
   plus `buf breaking` (informational only, doesn't gate merge). All of it
   must pass except that last one.

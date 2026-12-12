@@ -2,28 +2,28 @@ import type { z } from "zod";
 import { getRegisteredServices, ZodemError } from "@zodem/core";
 import { toJsonSchema, type JsonSchema } from "./schema.js";
 
-export type ToolInput = {
+export interface ToolInput {
   name: string;
   description?: string;
   input: z.ZodType;
-};
+}
 
-export type OpenAiTool = {
+export interface OpenAiTool {
   type: "function";
   function: { name: string; description?: string; parameters: JsonSchema };
-};
+}
 
-export type AnthropicTool = {
+export interface AnthropicTool {
   name: string;
   description?: string;
   input_schema: JsonSchema;
-};
+}
 
-export type GeminiTool = {
+export interface GeminiTool {
   name: string;
   description?: string;
   parameters: JsonSchema;
-};
+}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => {
   return typeof v === "object" && v !== null && !Array.isArray(v);

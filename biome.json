@@ -23,12 +23,27 @@
       "preset": "recommended",
       "style": {
         "noNonNullAssertion": "off",
-        "useConsistentTypeDefinitions": {
-          "level": "error",
-          "options": {
-            "style": "type"
-          }
-        }
+        "noParameterAssign": "error",
+        "useCollapsedElseIf": "error",
+        "useConst": "error",
+        "useDefaultSwitchClause": "error",
+        "useExportType": "error",
+        "useImportType": "error",
+        "useReadonlyClassProperties": "error"
+      },
+      "suspicious": {
+        "noExplicitAny": "error",
+        "noUnnecessaryConditions": "error",
+        "useArraySortCompare": "error"
+      },
+      "correctness": {
+        "noUnusedFunctionParameters": "error",
+        "noUnusedImports": "error",
+        "noUnusedVariables": "error"
+      },
+      "complexity": {
+        "noForEach": "error",
+        "useArrowFunction": "error"
       },
       "nursery": {
         "noUnsafeTypeAssertion": "error",

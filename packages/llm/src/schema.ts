@@ -1,18 +1,22 @@
+import type { ZodemFieldMeta } from "@zodem/core";
 import { z } from "zod";
 import { readZodemMeta } from "./meta.js";
 
-/** Plain JSON Schema document — deliberately untyped beyond this (see `packages/llm/src/schema.ts`'s module comment for why). */
-export type JsonSchema = Record<string, unknown>;
+/** Plain JSON Schema document — open string-keyed object (explicit index signature). */
+export interface JsonSchema {
+  [key: string]: unknown;
+}
 
-export type ToJsonSchemaOptions = {
+export interface ToJsonSchemaOptions {
   /** Which JSON Schema dialect to emit. Default `"draft-2020-12"`. */
   target?: "draft-2020-12" | "draft-07" | "draft-04" | "openapi-3.0";
-};
+}
 
 // The four keys ZodemFieldMeta can carry (packages/core/src/registry.ts).
 // None of these are standard JSON Schema keywords, so any occurrence in the
 // output is leakage from Zod's z.globalRegistry — see the module comment.
-const ZODEM_META_KEYS = ["field", "proto", "name", "validate", "llm"];
+const ZODEM_META_KEYS: readonly (keyof ZodemFieldMeta)[] = ["field", "proto", "name", "validate", "llm"];
+const ZODEM_META_KEY_SET = new Set<string>(ZODEM_META_KEYS);
 
 /**
  * Rebuilds a `z.object()`'s shape honoring each field's `.meta({ llm })`:
@@ -68,7 +72,7 @@ const stripZodemKeysValue = (node: unknown): unknown => {
 const stripZodemKeysObject = (node: Record<string, unknown>): JsonSchema => {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(node)) {
-    if (ZODEM_META_KEYS.includes(key)) continue;
+    if (ZODEM_META_KEY_SET.has(key)) continue;
     out[key] = stripZodemKeysValue(value);
   }
   return out;

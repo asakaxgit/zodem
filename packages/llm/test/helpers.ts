@@ -5,8 +5,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => {
 };
 
 /**
- * `JsonSchema` is `Record<string, unknown>` by deliberate design (see
- * `packages/llm/src/schema.ts`'s module comment) — these tests re-narrow
+ * `JsonSchema` is an open object type (see `packages/llm/src/schema.ts`) —
+ * these tests re-narrow
  * `schema.properties` to assert on nested property schemas. Widening the
  * public type to avoid this would be an API change made for a test's
  * convenience, not a real consumer's need.

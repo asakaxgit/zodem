@@ -159,11 +159,11 @@ export class WalkerContext {
   }
 }
 
-export type WalkResult = {
+export interface WalkResult {
   messages: IRMessage[];
   services: IRService[];
   imports: Set<string>;
-};
+}
 
 export const walkRegistry = (): WalkResult => {
   const ctx = new WalkerContext();
@@ -183,7 +183,7 @@ export const walkRegistry = (): WalkResult => {
 // Unwrap: peel presence/refinement wrappers, accumulating meta as we go.
 // ---------------------------------------------------------------------------
 
-type UnwrapResult = {
+interface UnwrapResult {
   schema: AnySchema;
   def: ZodemDef;
   optional: boolean;
@@ -199,7 +199,7 @@ type UnwrapResult = {
    * inside the nested object-shape walk, not during unwrap.
    */
   lazyChain: AnySchema[];
-};
+}
 
 const unwrap = (schema: AnySchema, ctx: WalkerContext): UnwrapResult => {
   const def = defOf(schema);
@@ -356,13 +356,13 @@ const STRING_FORMAT_RULE: Record<string, string> = {
  * every real caller structurally satisfies this regardless, so passing one
  * in needs no cast.
  */
-type StringFormatLike = {
+interface StringFormatLike {
   format: string;
   pattern?: RegExp;
   prefix?: string;
   suffix?: string;
   includes?: string;
-};
+}
 
 const applyStringFormat = (rules: Record<string, IRRuleValue>, cdef: StringFormatLike): void => {
   const format = cdef.format;
@@ -411,10 +411,10 @@ const collectStringRules = (def: ZodemDef): Record<string, IRRuleValue> => {
   return rules;
 };
 
-type NumericBound = {
+interface NumericBound {
   value: number | bigint;
   inclusive: boolean;
-};
+}
 
 /** Tightest greater_than/less_than pair, preserving inclusive/exclusive (unlike scanNumericBounds above, which collapses to inclusive for the int32-range check). */
 const collectNumericBounds = (def: ZodemDef): { min?: NumericBound; max?: NumericBound } => {
@@ -510,14 +510,14 @@ const WRAPPER_FOR_SCALAR: Partial<Record<ScalarName, WellKnownTypeName>> = {
   bytes: "google.protobuf.BytesValue",
 };
 
-type Finalized = {
+interface Finalized {
   type: IRType;
   label: IRLabel;
   /** true if `.nullable()` applied at this field (regardless of how it was represented) */
   nullable: boolean;
   warnings: string[];
   rules?: IRRuleSet;
-};
+}
 
 const finalize = (
   baseType: IRType,
