@@ -1,8 +1,8 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import type { z } from "zod";
-import { ZodemError } from "./errors.js";
+import { ZodemError } from "../../errors.js";
 
-export type AnyZodSchema = z.core.$ZodType;
+/** Opaque Zod schema object at the library-author `_zod` boundary. */
+export type AnyZodSchema = StandardSchemaV1 & object;
 
 interface ZodInternalView {
   _zod?: {
@@ -21,9 +21,8 @@ export const zodDefType = (schema: object): string | undefined => {
   return typeof t === "string" ? t : undefined;
 };
 
-/** Runtime check for Zod 4 library-author `_zod.def` shape (walker / @zodem/llm boundary). */
 /** Whether a Standard Schema *vendor* value is a Zod schema (library-author `_zod.def`). */
-export const isZodSchema = (schema: StandardSchemaV1): schema is AnyZodSchema & StandardSchemaV1 => {
+export const isZodSchema = (schema: StandardSchemaV1): schema is AnyZodSchema => {
   if (typeof schema !== "object" || schema === null) return false;
   return zodDefType(schema) !== undefined;
 };

@@ -24,8 +24,8 @@ import {
 } from "./registry.js";
 import { camelToSnake, pascalCase, upperSnake } from "./naming.js";
 import { configureWalkIntrospection, introspectorFor } from "./adapters/dispatch.js";
+import { identityMetaStubIntrospector } from "./adapters/identity-meta-stub.js";
 import { JSON_SCHEMA_FALLBACK_VENDOR, isJsonSchemaBytesNode, jsonSchemaViewFromIdentity } from "./adapters/json-schema/boundary.js";
-import { zodIntrospector } from "./adapters/zod/introspector.js";
 import type { DefStringFormat, SchemaIntrospector, WalkKind } from "./adapters/types.js";
 import { isZodemSchema, schemaIdentity } from "./schema.js";
 import { mergeWalkRegistryOptions, type WalkRegistryOptions } from "./walker-config.js";
@@ -114,7 +114,7 @@ const unwrap = (schema: StandardSchemaV1, ctx: WalkerContext, path = "<field>"):
     const vendor = vendorSchema(schema);
     return {
       schema: vendor,
-      intro: zodIntrospector, // unused — bytes resolution uses identity meta only
+      intro: identityMetaStubIntrospector,
       identity: metaIdentity,
       kind: "never",
       optional: false,
@@ -688,7 +688,7 @@ const resolveConcreteTypeInner = (
       for (const [entryKey, entryVal] of Object.entries(intro.enumEntries(identity))) {
         if (/^\d+$/u.test(entryKey)) continue;
         void entryVal;
-        values.push({ name: `${upperName}_${upperSnake(entryKey)}`, zodValue: entryKey });
+        values.push({ name: `${upperName}_${upperSnake(entryKey)}`, sourceValue: entryKey });
       }
       const enumIR: IREnum = { fullName, values, reserved: [] };
       ctx.enumCache.set(identity, enumIR);
@@ -900,7 +900,7 @@ const processDiscriminatedUnion = (
     } satisfies IRField);
   }
 
-  currentMessage.oneofs.push({ name: oneofName, zodFieldKey: fieldKey, discriminatorKey, fields: memberFieldNames });
+  currentMessage.oneofs.push({ name: oneofName, sourceFieldKey: fieldKey, discriminatorKey, fields: memberFieldNames });
 };
 
 // ---------------------------------------------------------------------------

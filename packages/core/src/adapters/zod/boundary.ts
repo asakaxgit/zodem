@@ -5,7 +5,8 @@ import type {
   WalkKind,
 } from "../types.js";
 
-export type AnyZodSchema = z.core.$ZodType;
+import type { AnyZodSchema } from "./detect.js";
+export type { AnyZodSchema } from "./detect.js";
 
 /**
  * Every def kind the walker reads a payload off. See CONVENTIONS.md — this is
@@ -73,8 +74,15 @@ const stringFormatFromCheck = (cdef: ZodWalkCheckDef): DefStringFormat | undefin
   return { format: fmt, pattern: cdef.pattern };
 };
 
+interface ZodSchemaInternal {
+  _zod?: {
+    def?: ZodWalkDef;
+  };
+}
+
 export const zodDefOf = (schema: AnyZodSchema): ZodWalkDef => {
-  const def = schema._zod?.def;
+  // biome-ignore lint/nursery/noUnsafeTypeAssertion: Zod library-author `_zod` crossing (zod.dev/library-authors).
+  const def = (schema as ZodSchemaInternal)._zod?.def;
   if (typeof def?.type !== "string") {
     throw new Error(`expected Zod def.type string, got ${JSON.stringify(def)}`);
   }

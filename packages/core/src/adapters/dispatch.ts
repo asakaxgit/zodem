@@ -1,6 +1,6 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { ZodemError } from "../errors.js";
-import { isZodSchema } from "../zod-schema.js";
+import { isZodSchema } from "./zod/detect.js";
 import { mergeWalkRegistryOptions, type ResolvedWalkRegistryOptions, type WalkRegistryOptions } from "../walker-config.js";
 import { arktypeIntrospector } from "./arktype/introspector.js";
 import {

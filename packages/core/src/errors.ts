@@ -5,10 +5,10 @@ export class ZodemError extends Error {
   }
 }
 
-/** A Zod construct the walker does not (yet) support. */
+/** A schema construct the walker does not (yet) support. */
 export class UnsupportedTypeError extends ZodemError {
   constructor(path: string, detail: string) {
-    super(`Unsupported Zod construct at ${path}: ${detail}`);
+    super(`Unsupported schema construct at ${path}: ${detail}`);
   }
 }
 

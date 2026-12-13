@@ -3,15 +3,14 @@ import { z } from "zod";
 import {
   zodem,
   resetRegistry,
-  requireZodSchema,
   walkRegistry,
   syncMessage,
   syncEnum,
   type IRMessage,
-  type AnyZodSchema,
   type ZodemSchema,
 } from "@zodem/core";
 import { loadLock } from "@zodem/core/node";
+import { zodLazyRef } from "../../core/test/zod-lazy-ref.js";
 import { createCodecs } from "../src/codec.js";
 
 beforeEach(() => {
@@ -154,7 +153,7 @@ describe("codec: z.lazy() recursion", () => {
     // type that doesn't depend on inferring `Category`'s type, so `Category`
     // can in turn be inferred from `zodem.message()`'s return with no cast.
     let Category!: ZodemSchema;
-    const categoryRef = z.lazy((): AnyZodSchema => requireZodSchema(Category.vendor, "Category"));
+    const categoryRef = zodLazyRef(() => Category.vendor, "Category");
     Category = zodem.message("acme.cat.v1.Category", zodem.schema(z.object({
       name: z.string(),
       children: z.array(categoryRef),

@@ -83,8 +83,8 @@ export interface IRField {
 
 export interface IROneof {
   name: string;
-  /** the Zod object key on the parent that holds the discriminated union */
-  zodFieldKey: string;
+  /** the source-schema object key on the parent that holds the discriminated union */
+  sourceFieldKey: string;
   /** the discriminator key inside each branch object (not itself emitted as a field) */
   discriminatorKey: string;
   /** proto field names of the member fields, in declaration order */
@@ -121,7 +121,7 @@ export interface IRMessage {
 
 export interface IREnumValue {
   name: string;
-  zodValue: string;
+  sourceValue: string;
   number?: number;
 }
 
