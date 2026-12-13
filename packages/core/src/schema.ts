@@ -1,9 +1,8 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import { z } from "zod";
 import { ZodemError } from "./errors.js";
 import { mergeFieldMeta } from "./meta-store.js";
 import type { ZodemFieldMeta } from "./registry-types.js";
-import { isZodSchema as isZodVendorSchema } from "./zod-schema.js";
+import { type AnyZodSchema, isZodSchema as isZodVendorSchema, zodDefType } from "./zod-schema.js";
 
 export const zodemSchemaBrand = Symbol.for("zodem.schema");
 
@@ -17,6 +16,10 @@ export interface ZodemSchema<Output = unknown, Input = Output> extends StandardS
 
 export type ZodemInferInput<S extends ZodemSchema> = StandardSchemaV1.InferInput<S>;
 export type ZodemInferOutput<S extends ZodemSchema> = StandardSchemaV1.InferOutput<S>;
+
+const isRecord = (v: unknown): v is Record<string, unknown> => {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+};
 
 const assertVendor = (vendor: StandardSchemaV1, label: string): void => {
   const standard = vendor["~standard"];
@@ -35,38 +38,75 @@ export const schemaIdentity = (schema: object): object => {
   return schema;
 };
 
+interface ZodObjectCloneable extends AnyZodSchema {
+  readonly shape: Record<string, unknown>;
+  clone: (def: Record<string, unknown>) => ZodObjectCloneable;
+  meta?: {
+    (): object | undefined;
+    (meta: object): ZodObjectCloneable;
+  };
+}
+
+const readZodVendorMeta = (vendor: ZodObjectCloneable): object | undefined => {
+  if (typeof vendor.meta !== "function") return undefined;
+  return vendor.meta();
+};
+
+const zodObjectDef = (vendor: object): Record<string, unknown> | undefined => {
+  if (!("_zod" in vendor)) return undefined;
+  const raw = vendor._zod;
+  if (!isRecord(raw) || !isRecord(raw.def)) return undefined;
+  return raw.def;
+};
+
+const asZodObjectCloneable = (vendor: AnyZodSchema): ZodObjectCloneable | undefined => {
+  if (zodDefType(vendor) !== "object") return undefined;
+  if (!("shape" in vendor) || !("clone" in vendor)) return undefined;
+  const shape = vendor.shape;
+  if (!isRecord(shape)) return undefined;
+  if (typeof vendor.clone !== "function") return undefined;
+  // biome-ignore lint/nursery/noUnsafeTypeAssertion: Zod object schemas expose `shape`/`clone` on the library-author surface.
+  return vendor as ZodObjectCloneable;
+};
+
 /** Zod object shapes may list {@link ZodemSchema} fields for `.meta()` — peel wrappers for `~standard.validate`. */
-const normalizeZodShapeField = (field: unknown): z.core.$ZodType => {
+const normalizeZodShapeField = (field: unknown): AnyZodSchema => {
   if (isZodemSchema(field)) {
     return normalizeZodVendorForZod(field.vendor);
   }
   if (typeof field === "object" && field !== null && "_zod" in field) {
     // biome-ignore lint/nursery/noUnsafeTypeAssertion: Zod `z.object().shape` values are Zod vendors at runtime.
-    const zodField = field as z.core.$ZodType;
+    const zodField = field as unknown as AnyZodSchema;
     return normalizeZodVendorForZod(zodField);
   }
   throw new ZodemError("zodem.schema(z.object({...})) fields must be Zod schemas or zodem.schema() wrappers");
 };
 
-const normalizeZodVendorForZod = (vendor: StandardSchemaV1): z.core.$ZodType => {
+const normalizeZodVendorForZod = (vendor: StandardSchemaV1): AnyZodSchema => {
   if (!isZodVendorSchema(vendor)) {
     throw new ZodemError("zodem.schema(z.object({...})) object fields must be Zod or zodem.schema() wrappers");
   }
-  if (!(vendor instanceof z.ZodObject)) {
+  const zodObject = asZodObjectCloneable(vendor);
+  if (!zodObject) {
     return vendor;
   }
-  const shape = vendor.shape;
+  const shape = zodObject.shape;
   let changed = false;
-  const next: Record<string, z.core.$ZodType> = {};
+  const next: Record<string, AnyZodSchema> = {};
   for (const [key, field] of Object.entries(shape)) {
     const normalized = normalizeZodShapeField(field);
     if (normalized !== field) changed = true;
     next[key] = normalized;
   }
   if (!changed) return vendor;
-  const rebuilt = z.object(next);
-  const ownMeta = z.globalRegistry.get(vendor);
-  return ownMeta ? rebuilt.meta(ownMeta) : rebuilt;
+  const def = zodObjectDef(vendor);
+  if (!def) return vendor;
+  const rebuilt = zodObject.clone({ ...def, shape: next });
+  const ownMeta = readZodVendorMeta(zodObject);
+  if (ownMeta && isRecord(ownMeta) && Object.keys(ownMeta).length > 0 && typeof rebuilt.meta === "function") {
+    return rebuilt.meta(ownMeta);
+  }
+  return rebuilt;
 };
 
 const normalizeVendor = <Input, Output>(vendor: StandardSchemaV1<Input, Output>): StandardSchemaV1<Input, Output> => {

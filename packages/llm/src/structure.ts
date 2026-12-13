@@ -1,4 +1,5 @@
 import { schemaIdentity, ZodemError } from "@zodem/core";
+import { structureVendorFor } from "./structure-vendor.js";
 
 export interface ObjectField {
   key: string;
@@ -27,8 +28,12 @@ const isArktypeRoot = (vendor: object): vendor is object & ArktypeRoot => {
   return "json" in vendor && "get" in vendor && typeof vendor.get === "function";
 };
 
+const isFieldVendorRef = (field: unknown): field is object => {
+  return (typeof field === "object" && field !== null) || typeof field === "function";
+};
+
 const asFieldVendor = (field: unknown): object => {
-  if (typeof field !== "object" || field === null) {
+  if (!isFieldVendorRef(field)) {
     throw new ZodemError("expected object field vendor");
   }
   return schemaIdentity(field);
@@ -36,35 +41,36 @@ const asFieldVendor = (field: unknown): object => {
 
 /** Lists object properties on a vendor schema when the runtime exposes them (Zod `.shape`, Valibot `.entries`, ArkType `.get`). */
 export const listObjectFields = (vendor: object): ObjectField[] | undefined => {
-  const vendorId = standardVendorId(vendor);
+  const structureVendor = structureVendorFor(vendor);
+  const vendorId = standardVendorId(structureVendor);
 
-  if (vendorId === "zod" && "shape" in vendor && isRecord(vendor.shape)) {
+  if (vendorId === "zod" && "shape" in structureVendor && isRecord(structureVendor.shape)) {
     const out: ObjectField[] = [];
-    for (const [key, field] of Object.entries(vendor.shape)) {
+    for (const [key, field] of Object.entries(structureVendor.shape)) {
       out.push({ key, vendor: asFieldVendor(field) });
     }
     return out;
   }
 
-  if (vendorId === "valibot" && isRecord(vendor) && vendor.type === "object" && isRecord(vendor.entries)) {
+  if (vendorId === "valibot" && isRecord(structureVendor) && structureVendor.type === "object" && isRecord(structureVendor.entries)) {
     const out: ObjectField[] = [];
-    for (const [key, field] of Object.entries(vendor.entries)) {
+    for (const [key, field] of Object.entries(structureVendor.entries)) {
       out.push({ key, vendor: asFieldVendor(field) });
     }
     return out;
   }
 
-  if (vendorId === "arktype" && isArktypeRoot(vendor)) {
-    const json = vendor.json;
+  if (vendorId === "arktype" && isArktypeRoot(structureVendor)) {
+    const json = structureVendor.json;
     if (!isRecord(json) || json.domain !== "object") return undefined;
     const out: ObjectField[] = [];
     const required = Array.isArray(json.required) ? json.required : [];
     const optional = Array.isArray(json.optional) ? json.optional : [];
     for (const entry of [...required, ...optional]) {
       if (!isRecord(entry) || typeof entry.key !== "string") continue;
-      const child = vendor.get(entry.key);
-      if (typeof child !== "object" || child === null) continue;
-      out.push({ key: entry.key, vendor: child });
+      const child = structureVendor.get(entry.key);
+      if (!isFieldVendorRef(child)) continue;
+      out.push({ key: entry.key, vendor: schemaIdentity(child) });
     }
     return out;
   }
@@ -74,25 +80,32 @@ export const listObjectFields = (vendor: object): ObjectField[] | undefined => {
 
 /** Element vendor for array-like schemas, when exposed by the runtime. */
 export const getArrayElementVendor = (vendor: object): object | undefined => {
-  const vendorId = standardVendorId(vendor);
+  const structureVendor = structureVendorFor(vendor);
+  const vendorId = standardVendorId(structureVendor);
 
-  if (vendorId === "zod" && "element" in vendor) {
-    const element = vendor.element;
+  if (vendorId === "zod" && "element" in structureVendor) {
+    const element = structureVendor.element;
     if (typeof element === "object" && element !== null) {
       return schemaIdentity(element);
     }
   }
 
-  if (vendorId === "valibot" && isRecord(vendor) && vendor.type === "array" && typeof vendor.item === "object" && vendor.item !== null) {
-    return vendor.item;
+  if (
+    vendorId === "valibot" &&
+    isRecord(structureVendor) &&
+    structureVendor.type === "array" &&
+    typeof structureVendor.item === "object" &&
+    structureVendor.item !== null
+  ) {
+    return structureVendor.item;
   }
 
-  if (vendorId === "arktype" && isArktypeRoot(vendor)) {
-    const json = vendor.json;
+  if (vendorId === "arktype" && isArktypeRoot(structureVendor)) {
+    const json = structureVendor.json;
     if (isRecord(json) && "sequence" in json) {
-      const element = vendor.get(0);
-      if (typeof element === "object" && element !== null && "~standard" in element) {
-        return element;
+      const element = structureVendor.get(0);
+      if (isFieldVendorRef(element) && "~standard" in element) {
+        return schemaIdentity(element);
       }
     }
   }

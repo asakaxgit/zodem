@@ -390,7 +390,7 @@ service UserService {
 
 `@zodem/llm`は`zodem.message()`/`zodem.service()`をJSON SchemaとベンダーごとのTool-call 定義に変換します — 冒頭のタグラインにある"AI"の部分です。`@zodem/proto`や`@zodem/codec`とは違い、意図的にwalker/IRを経由しません — あのIRはprotobufが表現できる範囲に合わせて作られているため、`z.union()`、`z.tuple()`、`z.intersection()`、`z.map()`、`z.set()`を拒否します。JSON Schemaにはその制約は当てはまらないため、`@zodem/llm`はwalker IRの上に劣化版コンバータを載せる代わりに、各`ZodemSchema`のベンダーに対して[Standard JSON Schema](https://github.com/standard-schema/standard-schema)の`vendor["~standard"].jsonSchema.output({ target })`を呼び出します。
 
-**Zod 4 (classic)**、**ArkType 3**、および`@valibot/to-json-schema`の`toStandardJsonSchema()`で包んだ**Valibot**をサポートします。生のValibotや`~standard.jsonSchema`のない`zod/mini`は明確な`ZodemError`になります。`@zodem/llm`に`zod`のpeer dependencyはありません — 公開APIは`ZodemSchema`のみで、ベンダー固有APIは`.vendor`を使います。
+**Zod 4 (classic)**、**ArkType 3**、および**Valibot**（`@valibot/to-json-schema`の`toStandardJsonSchema()`を`withJsonSchema`で付ける、または都度`toJsonSchema(..., { standardJsonSchema: toStandardJsonSchema })`）をサポートします。フィールドの`.meta({ llm })`とprotobuf用walkerは同じ`zodem.schema(生のValibot)`に載せます。コンバータなしの生Valibotや`~standard.jsonSchema`のない`zod/mini`は明確な`ZodemError`になります。`@zodem/llm`に`zod`のpeer dependencyはありません — 公開APIは`ZodemSchema`のみで、ベンダー固有APIは`.vendor`を使います。
 
 ```ts
 import { z } from "zod";
@@ -434,17 +434,18 @@ toJsonSchema(CreateUserResponse);
 await validateWith(CreateUserResponse, JSON.parse(llmResponseJson)); // 返ってきた内容を検証する
 ```
 
-Valibotでは、フィールドに`zodem.schema(field).meta({ llm })`を付けたうえで、ルートを`toStandardJsonSchema()`で包みます:
+Valibotでは、フィールドに`zodem.schema(field).meta({ llm })`を付けたうえで、`withJsonSchema`でJSON Schema変換を生のValibotグラフに紐付けます:
 
 ```ts
 import { object, string } from "valibot";
 import { toStandardJsonSchema } from "@valibot/to-json-schema";
+import { withJsonSchema } from "@zodem/llm";
 
 const displayName = string();
 zodem.schema(displayName).meta({ llm: { name: "display_name" } });
 export const CreateUserRequest = zodem.message(
   "acme.user.v1.CreateUserRequest",
-  zodem.schema(toStandardJsonSchema(object({ email: string(), displayName }))),
+  withJsonSchema(zodem.schema(object({ email: string(), displayName })), toStandardJsonSchema),
 );
 ```
 
