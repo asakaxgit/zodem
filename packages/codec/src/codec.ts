@@ -155,11 +155,11 @@ const compileScalarLike = (
       // `undefined` key in these maps.
       const toNumber = new Map(
         target.values.map((v) => {
-          if (v.number === undefined) throw new Error(`codec: enum "${type.fullName}" value "${v.zodValue}" has no number; was syncEnum() run?`);
-          return [v.zodValue, v.number] as const;
+          if (v.number === undefined) throw new Error(`codec: enum "${type.fullName}" value "${v.sourceValue}" has no number; was syncEnum() run?`);
+          return [v.sourceValue, v.number] as const;
         }),
       );
-      const toName = new Map([...toNumber.entries()].map(([zodValue, number]) => [number, zodValue] as const));
+      const toName = new Map([...toNumber.entries()].map(([sourceValue, number]) => [number, sourceValue] as const));
       return {
         encode: (v) => {
           const n = typeof v === "string" ? toNumber.get(v) : undefined;
@@ -204,7 +204,7 @@ const compileScalarLike = (
 };
 
 interface FieldPlan {
-  zodKey: string;
+  sourceKey: string;
   protoKey: string;
   nullable: boolean;
   encode: (v: unknown) => unknown;
@@ -213,23 +213,23 @@ interface FieldPlan {
 
 const compileField = (f: IRField, ctx: CompileCtx): FieldPlan => {
   const protoKey = snakeToCamel(f.name);
-  const zodKey = f.jsonName;
+  const sourceKey = f.jsonName;
   const single = compileScalarLike(f.type, ctx, `${f.jsonName}`);
 
   if (f.label === "repeated") {
     return {
-      zodKey,
+      sourceKey,
       protoKey,
       nullable: false,
       encode: (v) => (Array.isArray(v) ? v.map(single.encode) : []),
       decode: (v) => (Array.isArray(v) ? v.map(single.decode) : []),
     };
   }
-  return { zodKey, protoKey, nullable: f.nullable ?? false, encode: single.encode, decode: single.decode };
+  return { sourceKey, protoKey, nullable: f.nullable ?? false, encode: single.encode, decode: single.decode };
 };
 
 interface OneofPlan {
-  zodFieldKey: string;
+  sourceFieldKey: string;
   protoKey: string;
   encode: (value: unknown) => { case: string; value: unknown };
   decode: (adt: OneofAdt) => object | undefined;
@@ -254,7 +254,7 @@ const compileOneof = (o: IROneof, parentMsg: IRMessage, ctx: CompileCtx): OneofP
   }
 
   return {
-    zodFieldKey: o.zodFieldKey,
+    sourceFieldKey: o.sourceFieldKey,
     protoKey,
     encode(value) {
       if (!isRecord(value)) throw new Error(`codec: expected an object for oneof "${o.name}"`);
@@ -311,12 +311,12 @@ const compileMessage = (msg: IRMessage, ctx: CompileCtx): CompiledMessage => {
       if (!isRecord(value)) throw new Error(`codec: expected an object to encode "${msg.fullName}", got ${typeof value}`);
       const out: Record<string, unknown> = {};
       for (const plan of fieldPlans) {
-        const v = value[plan.zodKey];
+        const v = value[plan.sourceKey];
         if (v === undefined || v === null) continue;
         out[plan.protoKey] = plan.encode(v);
       }
       for (const plan of oneofPlans) {
-        const v = value[plan.zodFieldKey];
+        const v = value[plan.sourceFieldKey];
         if (v === undefined || v === null) continue;
         out[plan.protoKey] = plan.encode(v);
       }
@@ -328,15 +328,15 @@ const compileMessage = (msg: IRMessage, ctx: CompileCtx): CompiledMessage => {
       for (const plan of fieldPlans) {
         const v = message[plan.protoKey];
         if (v === undefined) {
-          if (plan.nullable) out[plan.zodKey] = null;
+          if (plan.nullable) out[plan.sourceKey] = null;
           continue;
         }
-        out[plan.zodKey] = plan.decode(v);
+        out[plan.sourceKey] = plan.decode(v);
       }
       for (const plan of oneofPlans) {
         const adt = message[plan.protoKey];
         if (!isOneofAdt(adt) || adt.case === undefined) continue;
-        out[plan.zodFieldKey] = plan.decode(adt);
+        out[plan.sourceFieldKey] = plan.decode(adt);
       }
       return out;
     },

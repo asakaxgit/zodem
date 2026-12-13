@@ -64,5 +64,3 @@ export {
   formatValidationIssues,
 } from "./validate.js";
 export type { NormalizedValidationIssue, ValidateWithResult } from "./validate.js";
-export { requireZodSchema, isZodSchema as isZodVendorSchema } from "./zod-schema.js";
-export type { AnyZodSchema } from "./zod-schema.js";

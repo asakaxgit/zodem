@@ -2,8 +2,7 @@ import { describe, expect, it, beforeEach } from "vitest";
 import { z } from "zod";
 import { resetRegistry, zodem } from "../src/registry.js";
 import type { ZodemSchema } from "../src/schema.js";
-import type { AnyZodSchema } from "../src/zod-schema.js";
-import { requireZodSchema } from "../src/zod-schema.js";
+import { zodLazyRef } from "./zod-lazy-ref.js";
 import { walkRegistry } from "../src/walker.js";
 import type { IRMessage } from "../src/ir.js";
 
@@ -59,8 +58,8 @@ describe("walker: the handoff §4 example", () => {
 
     const role = user.nested.enums.find((e) => e.fullName === "acme.user.v1.User.Role");
     expect(role?.values).toEqual([
-      { name: "ROLE_ADMIN", zodValue: "admin" },
-      { name: "ROLE_MEMBER", zodValue: "member" },
+      { name: "ROLE_ADMIN", sourceValue: "admin" },
+      { name: "ROLE_MEMBER", sourceValue: "member" },
     ]);
   });
 
@@ -119,7 +118,7 @@ describe("walker: discriminated unions -> oneof", () => {
 
     const [msg] = walkRegistry().messages;
     expect(msg!.oneofs).toEqual([
-      { name: "shape", zodFieldKey: "shape", discriminatorKey: "kind", fields: ["circle", "square"] },
+      { name: "shape", sourceFieldKey: "shape", discriminatorKey: "kind", fields: ["circle", "square"] },
     ]);
     const circleField = msg!.fields.find((f) => f.name === "circle")!;
     expect(circleField.type).toEqual({ kind: "message", fullName: "acme.shape.v1.Container.ShapeCircle" });
@@ -259,7 +258,7 @@ describe("walker: maps", () => {
 describe("walker: z.lazy() recursion", () => {
   it("resolves a self-referential tree through a registered zodem.message()", () => {
     let Category!: ZodemSchema;
-    const categoryRef = z.lazy((): AnyZodSchema => requireZodSchema(Category.vendor, "Category"));
+    const categoryRef = zodLazyRef(() => Category.vendor, "Category");
     Category = zodem.message("acme.cat.v1.Category", zodem.schema(z.object({
       name: z.string(),
       children: z.array(categoryRef),

@@ -162,7 +162,7 @@ describe("syncMessage: breaking changes", () => {
 
 describe("syncEnum", () => {
   const enumIR = (fullName: string, values: string[]): IREnum => {
-    return { fullName, values: values.map((v) => ({ name: v.toUpperCase(), zodValue: v })), reserved: [] };
+    return { fullName, values: values.map((v) => ({ name: v.toUpperCase(), sourceValue: v })), reserved: [] };
   };
 
   it("assigns numbers starting at 1 and never stores 0", () => {
@@ -180,7 +180,7 @@ describe("syncEnum", () => {
     expect(shrunk.reserved).toEqual([{ number: 2, name: "MEMBER" }]);
     const regrown = enumIR("a.A.Role", ["admin", "member"]);
     syncEnum(regrown, lock);
-    expect(regrown.values.find((v) => v.zodValue === "member")?.number).toBe(3);
+    expect(regrown.values.find((v) => v.sourceValue === "member")?.number).toBe(3);
   });
 });
 
@@ -453,7 +453,7 @@ describe("renameMessage", () => {
 
 describe("renameEnumValue", () => {
   const enumIR = (fullName: string, values: string[]): IREnum => {
-    return { fullName, values: values.map((v) => ({ name: v.toUpperCase(), zodValue: v })), reserved: [] };
+    return { fullName, values: values.map((v) => ({ name: v.toUpperCase(), sourceValue: v })), reserved: [] };
   };
 
   it("moves the value to the new name, keeping its number", () => {

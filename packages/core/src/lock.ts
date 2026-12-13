@@ -507,7 +507,7 @@ const renamedTypeRef = (typeStr: string, oldFullName: string, newFullName: strin
   return isEnum ? `enum:${renamed}` : renamed;
 };
 
-/** Renames a field within one message, preserving its number, type, and label. Does not touch the Zod schema. */
+/** Renames a field within one message, preserving its number, type, and label. Does not touch the source schema. */
 export const renameField = (lock: LockFile, messageFullName: string, oldName: string, newName: string): void => {
   const entry = lock.messages[messageFullName];
   if (!entry) {
@@ -569,7 +569,7 @@ export const renameMessage = (lock: LockFile, oldFullName: string, newFullName: 
   }
 };
 
-/** Renames an enum value within one enum, preserving its number. Does not touch the Zod schema. */
+/** Renames an enum value within one enum, preserving its number. Does not touch the source schema. */
 export const renameEnumValue = (lock: LockFile, enumFullName: string, oldName: string, newName: string): void => {
   const entry = lock.enums[enumFullName];
   if (!entry) {

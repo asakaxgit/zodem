@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { zodem, resetRegistry, requireZodSchema, type ZodemSchema } from "@zodem/core";
+import { zodem, resetRegistry, type ZodemSchema } from "@zodem/core";
+import { zodLazyRef } from "../../core/test/zod-lazy-ref.js";
 import { toOpenAiTool, toAnthropicTool, toGeminiTool, toolsForService } from "../src/tools.js";
 import { props } from "./helpers.js";
 
@@ -67,7 +68,7 @@ describe("toGeminiTool", () => {
     // type that doesn't depend on inferring `Category`'s type, so `Category`
     // can in turn be inferred from `zodem.message()`'s return with no cast.
     let Category!: ZodemSchema<{ name: string; children: unknown[] }>;
-    const categoryRef = z.lazy(() => requireZodSchema(Category.vendor, "Category"));
+    const categoryRef = zodLazyRef(() => Category.vendor, "Category");
     Category = zodem.message("acme.cat.v1.Category", zodem.schema(z.object({
       name: z.string(),
       children: z.array(categoryRef),

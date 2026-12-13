@@ -4,7 +4,8 @@ import { type } from "arktype";
 import { array, object, optional, string } from "valibot";
 import { toStandardJsonSchema } from "@valibot/to-json-schema";
 import { z } from "zod";
-import { requireZodSchema, zodem, resetRegistry, ZodemError, type ZodemSchema } from "@zodem/core";
+import { zodem, resetRegistry, ZodemError, type ZodemSchema } from "@zodem/core";
+import { zodLazyRef } from "../../core/test/zod-lazy-ref.js";
 import { toGeminiTool, toJsonSchema, withJsonSchema, type JsonSchema } from "../src/index.js";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => {
@@ -160,7 +161,7 @@ describe("toJsonSchema: ArkType 3", () => {
 describe("toGeminiTool: recursive Zod input", () => {
   it("throws a clear, actionable error for z.lazy()", () => {
     let Category!: ZodemSchema<{ name: string; children: unknown[] }>;
-    const categoryRef = z.lazy(() => requireZodSchema(Category.vendor, "Category"));
+    const categoryRef = zodLazyRef(() => Category.vendor, "Category");
     Category = zodem.message(
       "acme.cat.v1.Category",
       zodem.schema(
